@@ -472,13 +472,18 @@ fn read_monitor(s: Ref) -> Option<(u16, u16)> {
 
 // Changing a level can take the sound or display system a few milliseconds. Fingers move faster than that,
 // so one thread makes the changes, always with the newest value, and drawing never waits for it.
+/// Tell macOS this thread moves something a person is watching, so its short sleeps stay short.
+pub fn prompt() {
+    if let Some(f) = private!("/usr/lib/libSystem.B.dylib", "pthread_set_qos_class_self_np", extern "C" fn(u32, c_int) -> c_int) { f(0x21, 0); }
+}
+
 static WANT: Mutex<[Option<f32>; 4]> = Mutex::new([None; 4]);
 static WAKE: Condvar = Condvar::new();
 const SLOW: [Control; 4] = [Control::Volume, Control::Mic, Control::Brightness, Control::Warmth];
 
 fn change(c: Control, v: f32) {
     static ONCE: OnceLock<()> = OnceLock::new();
-    ONCE.get_or_init(|| { std::thread::spawn(|| loop {
+    ONCE.get_or_init(|| { std::thread::spawn(|| { prompt(); loop {
         let (i, v) = {
             let mut w = WANT.lock().unwrap();
             loop {
@@ -495,7 +500,7 @@ fn change(c: Control, v: f32) {
         // Only done if nothing newer came in meanwhile.
         let mut w = WANT.lock().unwrap();
         if w[i] == Some(v) { w[i] = None; }
-    }); });
+    } }); });
     if let Some(i) = SLOW.iter().position(|s| *s == c) { WANT.lock().unwrap()[i] = Some(v); WAKE.notify_one(); }
 }
 /// Wait until every change asked for has been made.
@@ -825,7 +830,9 @@ pub fn carry(w: &Arc<Window>, to: Rect, glide: bool) -> bool {
     if BUSY.swap(true, Relaxed) { return true; }
     drop(goal);
     std::thread::spawn(move || {
+        prompt();
         let mut last = Instant::now();
+        let mut took = Duration::ZERO;
         loop {
             std::thread::sleep(Duration::from_millis(14).saturating_sub(last.elapsed()));
             let dt = last.elapsed().as_secs_f64();
@@ -835,10 +842,12 @@ pub fn carry(w: &Arc<Window>, to: Rect, glide: bool) -> bool {
             at = part(at, to, 1.0 - (-dt * 20.0).exp());
             let far = [at.x - to.x, at.y - to.y, at.w - to.w, at.h - to.h].iter().fold(0.0f64, |m, d| m.max(d.abs()));
             // Some apps take a while to redraw at each size. For those, arriving beats gliding.
-            let done = far < 1.5 || dt > 0.05;
+            let done = far < 1.5 || took.as_millis() > 45;
             if done { *goal = None; BUSY.store(false, Relaxed); }
             drop(goal);
+            let start = Instant::now();
             w.set_frame(if done { to } else { at });
+            took = start.elapsed();
             if done { return; }
         }
     });

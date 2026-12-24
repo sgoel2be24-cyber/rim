@@ -85,6 +85,6 @@ const send = msg => {
 window.rim = {
   theme(t) { document.documentElement.dataset.theme = t; },
   /** The Mac's accent colour, or null for plain ink. */
-  accent(c) { const s = document.documentElement.style; if (c) { s.setProperty('--fill', c); s.setProperty('--on', '#fff'); s.setProperty('--onfill', '#fff'); } else for (const k of ['--fill', '--on', '--onfill']) s.removeProperty(k); },
+  accent(c) { const s = document.documentElement.style; if (c) { const [r, g, b] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), ink = r * .3 + g * .59 + b * .11 > 165 ? '#15191d' : '#fff'; s.setProperty('--fill', c); s.setProperty('--on', ink); s.setProperty('--onfill', ink); } else for (const k of ['--fill', '--on', '--onfill']) s.removeProperty(k); },
 };
 addEventListener('message', e => { if (e.source === parent && e.data?.call in rim) rim[e.data.call](e.data.arg); });

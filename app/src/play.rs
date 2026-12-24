@@ -3,6 +3,7 @@
 use crate::sys::{self, Frame, Rect, Window};
 use objc2_app_kit::NSWorkspace;
 use rim_core::{Config, Contact, Control};
+use std::cell::Cell;
 use std::process::Command;
 use std::time::Duration;
 
@@ -15,10 +16,17 @@ pub fn config() -> Config {
 
 fn wait(ms: u64) { std::thread::sleep(Duration::from_millis(ms)) }
 
+// A trackpad reports on a clock of its own. Sleeping 10 ms at a time does not: on a busy Mac each sleep runs
+// long, and a quick tap turns into a slow press. So every report has a due time, and carries that time.
+thread_local! { static DUE: Cell<f64> = const { Cell::new(0.0) }; }
 fn touch(at: Option<(f32, f32)>) {
+    let now = sys::now();
+    let due = if now - DUE.get() > 0.06 { now } else { DUE.get() };
     let contacts = at.iter().map(|&(x, y)| Contact { id: 1, x, y }).collect();
-    sys::send(Frame { contacts, time: sys::now(), aspect: 1.6, mouse: false });
-    wait(10);
+    sys::send(Frame { contacts, time: due, aspect: 1.6, mouse: false });
+    DUE.set(due + 0.01);
+    let left = due + 0.01 - sys::now();
+    if left > 0.0 { std::thread::sleep(Duration::from_secs_f64(left)); }
 }
 fn slide(a: (f32, f32), b: (f32, f32)) {
     for i in 0..=40 { let k = i as f32 / 40.0; touch(Some((a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k))); }
@@ -30,7 +38,21 @@ fn sway(x: f32, mid: f32, reach: f32, turns: f32) {
 }
 fn rest(at: (f32, f32), ms: u64) { for _ in 0..ms / 10 { touch(Some(at)); } }
 fn lift() { touch(None); wait(700); }
-fn double_tap(at: (f32, f32)) { for _ in 0..2 { rest(at, 50); touch(None); wait(70); } wait(700); }
+fn double_tap(at: (f32, f32)) {
+    let start = sys::now();
+    let mut held = [0.0; 2];
+    for h in &mut held { let t = sys::now(); rest(at, 50); *h = sys::now() - t; touch(None); wait(70); }
+    println!("     Taps of {:.0} and {:.0} ms, {:.0} ms in all", held[0] * 1000.0, held[1] * 1000.0, (sys::now() - start) * 1000.0);
+    wait(700);
+}
+
+/// Processor time used so far by Rim and its pages, in seconds.
+fn effort() -> f64 {
+    let out = Command::new("/bin/ps").args(["-axo", "time=,comm="]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    out.lines().filter(|l| l.ends_with("/Rim") || l.contains("com.apple.WebKit")).filter_map(|l| {
+        l.split_whitespace().next()?.split(':').try_fold(0.0, |sum, part| Some(sum * 60.0 + part.parse::<f64>().ok()?))
+    }).sum()
+}
 
 /// Take a picture, keeping the finger where it is meanwhile.
 fn picture(folder: &str, name: &str, finger: Option<(f32, f32)>) {
@@ -63,8 +85,12 @@ pub fn go() {
     let volume = || sys::get_level(Control::Volume).unwrap_or(-1.0);
     let order = config().fan;
     let find = |what: &str| order.iter().position(|a| a == what).unwrap();
+    sys::prompt();
     wait(5000);
     picture(&folder, "panel", None);
+    let (t, e) = (sys::now(), effort());
+    wait(3000);
+    println!("     At rest, Rim uses {:.1}% of one processor", (effort() - e) / (sys::now() - t) * 100.0);
 
     let was = volume();
     sys::set_level(Control::Volume, 0.3);
@@ -75,7 +101,9 @@ pub fn go() {
     sys::settle();
     say("Right edge turns the volume up", volume() > 0.6, format!("0.30 to {:.2}", volume()));
     // The app prints how evenly it drew this one.
+    let (t, e) = (sys::now(), effort());
     sway(0.97, 0.5, 0.2, 2.0);
+    println!("     Sliding uses {:.0}%, for {:.2} s", (effort() - e) / (sys::now() - t) * 100.0, sys::now() - t);
     lift();
     wait(900);
     sys::set_level(Control::Volume, 0.8);
@@ -120,6 +148,7 @@ pub fn go() {
     let moved = matches!((before, after), (Some(b), Some(a)) if a.x > b.x + 50.0 && a.w < 500.0);
     say("Bottom edge moves the window", moved, format!("{before:?} to {after:?}"));
     let seen = std::thread::spawn(|| {
+        sys::prompt();
         let mut at: Vec<i32> = vec![];
         for _ in 0..240 { if let Some(w) = window() { at.push(w.x as i32); } wait(8); }
         at.dedup();
@@ -127,6 +156,12 @@ pub fn go() {
     });
     wheel(find("snapback"), None);
     println!("     Window drawn at {} places on its way back", seen.join().unwrap_or(0));
+    if let (Some(w), Some(f)) = (NSWorkspace::sharedWorkspace().frontmostApplication().and_then(|a| Window::front(a.processIdentifier())), window()) {
+        let t = sys::now();
+        for i in 1..=5 { w.set_frame(Rect { w: f.w + i as f64, ..f }); }
+        println!("     This app takes {:.0} ms to change size", (sys::now() - t) * 200.0);
+        w.set_frame(f);
+    }
     say("Snap back returns it", before.is_some() && window() == before, format!("{:?}", window()));
 
     let theme = sys::is_dark();

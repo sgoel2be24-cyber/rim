@@ -199,7 +199,8 @@ impl Surface {
             self.win.setFrameOrigin(f.origin);
         }
         self.win.setAlphaValue((p.shown.at * 1.25).clamp(0.0, 1.0));
-        if p.leaves && p.shown.to == 0.0 && p.shown.resting() { self.win.orderOut(None); }
+        // Gone from sight is gone: the keyboard goes back to the app behind without waiting for the spring.
+        if p.leaves && p.shown.to == 0.0 && p.shown.at < 0.03 { self.win.orderOut(None); }
     }
 
     fn shape(&self, frame: NSRect, glass: NSRect, radius: f64) {
@@ -637,8 +638,11 @@ impl App {
     fn send_levels(&mut self) { let l = self.levels(); self.panel.js("levels", &l); }
     fn send_state(&mut self) {
         let login: Option<isize> = login_service().map(|s| unsafe { msg_send![&*s, status] });
+        let mut levels = self.levels();
+        // Some devices round what they are given. Under a finger, the finger is right.
+        if let Some((c, v)) = self.c.live() { if c.is_level() { levels[serde_json::to_value(c).unwrap().as_str().unwrap()] = json!(v); } }
         let v = json!({
-            "config": self.c.cfg, "levels": self.levels(), "layer": self.c.layer(), "timer": self.c.timer_left(sys::now()),
+            "config": self.c.cfg, "levels": levels, "layer": self.c.layer(), "timer": self.c.timer_left(sys::now()),
             "awake": self.mac.awake.is_some(), "trusted": sys::trusted(), "login": login == Some(1),
             "app": {"bundle": self.front.0, "name": self.front.1}, "trackpad": sys::has_trackpad(), "build": env!("CARGO_PKG_VERSION"),
         });
@@ -861,6 +865,9 @@ pub fn run(play: bool) {
         NSNotificationCenter::defaultCenter().addObserver_selector_name_object(&hub, sel!(quitting:), Some(NSApplicationWillTerminateNotification), None);
     }
     timer(&hub, 1.0, sel!(slow:));
-    if play { std::thread::spawn(crate::play::go); }
+    if play {
+        println!("     Full frame rate: {}", if FULL_RATE.get() { "on" } else { "held at 60" });
+        std::thread::spawn(crate::play::go);
+    }
     app.run();
 }
