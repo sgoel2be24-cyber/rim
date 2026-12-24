@@ -52,7 +52,11 @@ jobs:
           open -a TextEdit note.txt
           sleep 4
           set -o pipefail
-          dist/Rim.app/Contents/MacOS/Rim --play shots | tee play.txt
+          code=0; dist/Rim.app/Contents/MacOS/Rim --play shots | tee play.txt || code=$?
+          sleep 3
+          ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i rim && { cat "$(ls -t ~/Library/Logs/DiagnosticReports/Rim* | head -1)" | head -c 12000; code=2; }
+          if [ $code = 0 ]; then echo "ok   The power button quits Rim" | tee -a play.txt; else echo "FAIL Rim ended with $code" | tee -a play.txt; fi
+          ! grep -q '^FAIL' play.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

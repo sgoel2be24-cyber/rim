@@ -158,6 +158,27 @@ extern "C" fn on_frame(dev: Ref, touches: *const Touch, n: c_int, _t: f64, _f: c
 
 pub fn send(f: Frame) { unsafe { dispatch_async_f(&_dispatch_main_q, Box::into_raw(Box::new(f)) as Ref, deliver) }; }
 
+/// Run something on the main thread and wait for its answer. None if the main thread is stuck.
+pub fn ask_main<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> Option<R> {
+    type Job = Box<dyn FnOnce() + Send>;
+    extern "C" fn go(ctx: Ref) { let job = unsafe { Box::from_raw(ctx as *mut Job) }; job(); }
+    let (tx, rx) = mpsc::channel();
+    let job: Job = Box::new(move || { let _ = tx.send(f()); });
+    unsafe { dispatch_async_f(&_dispatch_main_q, Box::into_raw(Box::new(job)) as Ref, go) };
+    rx.recv_timeout(Duration::from_secs(3)).ok()
+}
+
+/// A real click of the mouse, for the self-test.
+pub fn click(at: Point) {
+    let Some(make) = private!("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", "CGEventCreateMouseEvent", extern "C" fn(Ref, u32, Point, u32) -> Ref) else { return };
+    for kind in [5, 1, 2] { // move, down, up
+        let e = make(std::ptr::null_mut(), kind, at, 0);
+        if !e.is_null() { unsafe { CGEventPost(0, e); CFRelease(e); } }
+        std::thread::sleep(Duration::from_millis(60));
+    }
+}
+pub fn escape() { key(53, 0); }
+
 extern "C" fn deliver(ctx: Ref) {
     let frame = unsafe { Box::from_raw(ctx as *mut Frame) };
     if let Some(sink) = SINK.get() { sink(*frame); }
@@ -853,4 +874,12 @@ pub fn carry(w: &Arc<Window>, to: Rect, glide: bool) -> bool {
         }
     });
     true
+}
+
+/// End the process on the spot. Everything worth saving must be saved by now.
+pub fn leave_now(code: i32) -> ! {
+    use std::io::Write;
+    let _ = std::io::stdout().flush();
+    if let Some(f) = private!("/usr/lib/libSystem.B.dylib", "_exit", extern "C" fn(c_int)) { f(code); }
+    std::process::abort()
 }

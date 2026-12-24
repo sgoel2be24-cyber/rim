@@ -822,6 +822,13 @@ fn timer(hub: &Hub, every: f64, s: Sel) {
 }
 
 /// `play` runs the made-up gestures in play.rs, with their own settings, and never touches the saved ones.
+/// For the self-test: where the panel and the menu bar icon are, from the top left, and whether the panel shows.
+pub fn whereabouts() -> Option<(sys::Rect, sys::Rect, bool)> {
+    let top = NSScreen::screens(mtm()).firstObject()?.frame().size.height;
+    let flip = |r: NSRect| sys::Rect { x: r.origin.x, y: top - r.origin.y - r.size.height, w: r.size.width, h: r.size.height };
+    with(|a| Some((flip(a.panel.win.frame()), flip(a.mac.item.button(mtm())?.window()?.frame()), a.panel.win.isVisible())))?
+}
+
 pub fn run(play: bool) {
     let m = mtm();
     let app = NSApplication::sharedApplication(m);

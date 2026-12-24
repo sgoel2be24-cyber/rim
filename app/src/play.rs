@@ -1,6 +1,6 @@
 //! `Rim --play <folder>`: made-up fingers through the real app, with a picture at each point.
 //! It checks what the Mac did, not what Rim meant to do. Used on GitHub's Macs, which have no trackpad.
-use crate::sys::{self, Frame, Rect, Window};
+use crate::sys::{self, Frame, Point, Rect, Window};
 use objc2_app_kit::NSWorkspace;
 use rim_core::{Config, Contact, Control};
 use std::cell::Cell;
@@ -190,5 +190,36 @@ pub fn go() {
     say("The wheel switches dark mode", sys::is_dark() != theme, format!("{theme:?} to {:?}", sys::is_dark()));
     wheel(find("dark"), None);
     say("And back", sys::is_dark() == theme, format!("{:?}", sys::is_dark()));
-    std::process::exit(failed);
+
+    // Every way of closing the panel, with a real mouse and keyboard, and then the app itself.
+    let see = || sys::ask_main(crate::mac::whereabouts).flatten();
+    let shown = || { wait(900); see().map(|s| s.2) };
+    if let Some((panel, icon, open)) = see() {
+        let on_icon = Point { x: icon.x + icon.w / 2.0, y: icon.y + icon.h / 2.0 };
+        let outside = Point { x: 200.0, y: 300.0 };
+        if !open { sys::click(on_icon); }
+        say("The panel is open", shown() == Some(true), format!("{panel:?}"));
+        sys::click(outside);
+        say("A click outside closes it", shown() == Some(false), String::new());
+        sys::click(on_icon);
+        say("The icon opens it", shown() == Some(true), String::new());
+        sys::click(on_icon);
+        say("The icon closes it", shown() == Some(false), String::new());
+        sys::click(on_icon);
+        wait(900);
+        sys::escape();
+        say("Escape closes it", shown() == Some(false), String::new());
+        sys::click(on_icon);
+        wait(900);
+        let p = see().map_or(panel, |s| s.0);
+        println!("     {failed} failed so far. Pressing the power button");
+        sys::click(Point { x: p.x + p.w - 31.0, y: p.y + p.h - 27.0 });
+        wait(5000);
+        // Still here, so it did not work. Say what the app is stuck on.
+        println!("FAIL The power button quits Rim: still running after 5 s, main thread {}", if see().is_some() { "free" } else { "stuck" });
+        if let Ok(o) = Command::new("/usr/bin/sample").args([&std::process::id().to_string(), "1", "-mayDie"]).output() {
+            for l in String::from_utf8_lossy(&o.stdout).lines().skip_while(|l| !l.starts_with("Call graph")).take(70) { println!("     {}", l.chars().take(170).collect::<String>()); }
+        }
+    } else { say("The panel can be found", false, String::new()); }
+    sys::leave_now(1);
 }
