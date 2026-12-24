@@ -24,6 +24,13 @@ jobs:
       - run: cargo test -p rim-core
       - run: scripts/app.sh
       - run: codesign --verify --deep --strict --verbose=2 dist/Rim.app
+      - name: Let the screen show glass
+        run: |
+          defaults read com.apple.universalaccess reduceTransparency || true
+          defaults write com.apple.universalaccess reduceTransparency -bool false || sudo defaults write /Users/$USER/Library/Preferences/com.apple.universalaccess reduceTransparency -bool false || true
+          defaults read com.apple.universalaccess reduceTransparency || true
+          killall cfprefsd Dock SystemUIServer ControlCenter WindowManager || true
+          sleep 3
       - name: Health check
         run: dist/Rim.app/Contents/MacOS/Rim --check | tee check.txt
       - name: Open the app the way a person would
