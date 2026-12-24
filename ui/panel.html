@@ -7,7 +7,9 @@
 :root[data-theme=dark] { --ink: 255 255 255; --line: rgb(255 255 255 / .13); --soft: rgb(255 255 255 / .08); --pick: rgb(255 255 255 / .94); --onpick: #15191d; --fill: rgb(255 255 255 / .9); --onfill: #15191d; --tint: rgb(9 24 31 / .34) }
 * { box-sizing: border-box; min-width: 0 }
 html, body { margin: 0; height: 100%; background: transparent; overflow: hidden }
-body { width: 320px; background: var(--tint); color: rgb(var(--ink)); font: 500 13px/1.35 -apple-system, "SF Pro Text", Inter, system-ui, sans-serif; user-select: none; -webkit-user-select: none; cursor: default }
+/* The tint keeps the glass's own shape: on the body itself it would fill the window's square corners. */
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; border-radius: 28px; background: var(--tint) }
+body { width: 320px; color: rgb(var(--ink)); font: 500 13px/1.35 -apple-system, "SF Pro Text", Inter, system-ui, sans-serif; user-select: none; -webkit-user-select: none; cursor: default }
 main { padding: 14px 16px 12px; display: grid; gap: 14px }
 svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
 button, input { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0 }

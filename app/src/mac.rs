@@ -597,6 +597,7 @@ fn last_crash() -> Option<String> {
 /// `Rim --check`: the health check without the app, for when the app will not open.
 pub fn check_only() {
     let _app = NSApplication::sharedApplication(mtm());
+    if sys::trusted() { sys::install_filter(); }
     let n = sys::start_trackpads(|_| {});
     sys::look_for_monitor();
     println!("Rest a finger on the trackpad for two seconds.");
@@ -613,7 +614,8 @@ fn timer(hub: &Hub, every: f64, s: Sel) {
     }
 }
 
-pub fn run() {
+/// `play` runs the made-up gestures in play.rs, with their own settings, and never touches the saved ones.
+pub fn run(play: bool) {
     let m = mtm();
     let app = NSApplication::sharedApplication(m);
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
@@ -643,11 +645,11 @@ pub fn run() {
     let outside = RcBlock::new(|_: NonNull<NSEvent>| { with(|a| a.close_panel()); });
     let monitor = NSEvent::addGlobalMonitorForEventsMatchingMask_handler(NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown, &outside);
 
-    let first = !config_path().exists();
-    let c = Controller::new(load_config());
+    let first = !play && !config_path().exists();
+    let c = Controller::new(if play { crate::play::config() } else { load_config() });
     sys::MOUSE.store(c.cfg.mouse, std::sync::atomic::Ordering::Relaxed);
     let mac = Mac { hud, item, awake: None, scroll_rest: 0.0, hud_kind: "hide".into(), moving: None };
-    let mut a = App { c, mac, panel, hub: hub.clone(), open: false, closed_at: -1.0, dirty: first, devices: 0, displays: 0, pages: [false; 2], last_touch: 0.0, beat: 0, welcome: first, last_sent: 0.0, front: Default::default(), _monitor: monitor };
+    let mut a = App { c, mac, panel, hub: hub.clone(), open: false, closed_at: -1.0, dirty: first, devices: 0, displays: 0, pages: [false; 2], last_touch: 0.0, beat: 0, welcome: first || play, last_sent: 0.0, front: Default::default(), _monitor: monitor };
     a.devices = sys::start_trackpads(|f| { with(|a| a.on_frame(f)); });
     APP.set(Some(a));
 
@@ -656,5 +658,6 @@ pub fn run() {
         NSNotificationCenter::defaultCenter().addObserver_selector_name_object(&hub, sel!(quitting:), Some(NSApplicationWillTerminateNotification), None);
     }
     timer(&hub, 1.0, sel!(slow:));
+    if play { std::thread::spawn(crate::play::go); }
     app.run();
 }

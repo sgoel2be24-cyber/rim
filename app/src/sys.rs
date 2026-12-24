@@ -154,7 +154,7 @@ extern "C" fn on_frame(dev: Ref, touches: *const Touch, n: c_int, _t: f64, _f: c
     0
 }
 
-fn send(f: Frame) { unsafe { dispatch_async_f(&_dispatch_main_q, Box::into_raw(Box::new(f)) as Ref, deliver) }; }
+pub fn send(f: Frame) { unsafe { dispatch_async_f(&_dispatch_main_q, Box::into_raw(Box::new(f)) as Ref, deliver) }; }
 
 extern "C" fn deliver(ctx: Ref) {
     let frame = unsafe { Box::from_raw(ctx as *mut Frame) };
@@ -456,6 +456,9 @@ pub fn set_level(c: Control, v: f32) {
 }
 
 /// Flip the system appearance. Returns whether it is dark now.
+pub fn is_dark() -> Option<bool> {
+    private!("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", "SLSGetAppearanceThemeLegacy", extern "C" fn() -> bool).map(|get| get())
+}
 pub fn toggle_dark() -> Option<bool> {
     const SL: &str = "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight";
     let get = private!(SL, "SLSGetAppearanceThemeLegacy", extern "C" fn() -> bool)?;

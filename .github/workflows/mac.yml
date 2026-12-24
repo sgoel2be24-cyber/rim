@@ -26,13 +26,24 @@ jobs:
       - run: codesign --verify --deep --strict --verbose=2 dist/Rim.app
       - name: Health check
         run: dist/Rim.app/Contents/MacOS/Rim --check | tee check.txt
-      - name: Open the app and look at it
+      - name: Open the app the way a person would
         run: |
           open dist/Rim.app
-          sleep 8
-          screencapture -x screen.png
+          sleep 5
           pgrep -x Rim
+          pkill -x Rim
           cat ~/Library/Logs/Rim.log 2>/dev/null || true
+      - name: Play gestures and check what the Mac did
+        timeout-minutes: 3
+        run: |
+          pic=$(ls /System/Library/Desktop\ Pictures/*.{heic,jpg,madesktop} /System/Library/CoreServices/DefaultDesktop.heic 2>/dev/null | head -1)
+          echo "Wallpaper: $pic"
+          osascript -e "tell application \"System Events\" to tell every desktop to set picture to \"$pic\"" || true
+          cp README.md note.txt
+          open -a TextEdit note.txt
+          sleep 4
+          set -o pipefail
+          dist/Rim.app/Contents/MacOS/Rim --play shots | tee play.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -40,4 +51,5 @@ jobs:
           path: |
             dist/Rim.zip
             check.txt
-            screen.png
+            play.txt
+            shots
