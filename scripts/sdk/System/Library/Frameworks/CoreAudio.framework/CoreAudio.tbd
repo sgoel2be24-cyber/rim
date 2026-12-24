@@ -1,0 +1,9 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ x86_64-macos, arm64-macos ]
+install-name: '/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio'
+current-version: 1
+exports:
+  - targets: [ x86_64-macos, arm64-macos ]
+    symbols: [ _AudioObjectHasProperty, _AudioObjectGetPropertyData, _AudioObjectSetPropertyData ]
+...

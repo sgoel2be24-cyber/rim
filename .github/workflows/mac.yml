@@ -1,0 +1,43 @@
+# Builds Rim on real Macs, runs its health check, and takes a picture of the panel.
+# GitHub's Macs have no trackpad, so gestures still need a person.
+name: Mac
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'demo/**', 'wasm/**']
+concurrency:
+  group: mac
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test -p rim-core
+      - run: scripts/app.sh
+      - run: codesign --verify --deep --strict --verbose=2 dist/Rim.app
+      - name: Health check
+        run: dist/Rim.app/Contents/MacOS/Rim --check | tee check.txt
+      - name: Open the app and look at it
+        run: |
+          open dist/Rim.app
+          sleep 8
+          screencapture -x screen.png
+          pgrep -x Rim
+          cat ~/Library/Logs/Rim.log 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rim-${{ matrix.os }}
+          path: |
+            dist/Rim.zip
+            check.txt
+            screen.png

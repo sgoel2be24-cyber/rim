@@ -1,0 +1,6 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ x86_64-macos, arm64-macos ]
+install-name: '/System/Library/Frameworks/CloudKit.framework/Versions/A/CloudKit'
+current-version: 1
+...

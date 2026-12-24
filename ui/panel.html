@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Rim</title>
+<style>
+:root { color-scheme: light dark } :root[data-theme=light] { color-scheme: light } :root[data-theme=dark] { color-scheme: dark }
+:root { --ink: 18 24 30; --line: rgb(18 24 30 / .1); --soft: rgb(255 255 255 / .34); --pick: rgb(18 24 30 / .88); --onpick: #fff; --fill: rgb(18 24 30 / .8); --onfill: #fff; --tint: rgb(255 255 255 / .3) }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --ink: 255 255 255; --line: rgb(255 255 255 / .13); --soft: rgb(255 255 255 / .08); --pick: rgb(255 255 255 / .94); --onpick: #15191d; --fill: rgb(255 255 255 / .9); --onfill: #15191d; --tint: rgb(9 24 31 / .34) } }
+:root[data-theme=dark] { --ink: 255 255 255; --line: rgb(255 255 255 / .13); --soft: rgb(255 255 255 / .08); --pick: rgb(255 255 255 / .94); --onpick: #15191d; --fill: rgb(255 255 255 / .9); --onfill: #15191d; --tint: rgb(9 24 31 / .34) }
+* { box-sizing: border-box; min-width: 0 }
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden }
+body { width: 320px; background: var(--tint); color: rgb(var(--ink)); font: 500 13px/1.35 -apple-system, "SF Pro Text", Inter, system-ui, sans-serif; user-select: none; -webkit-user-select: none; cursor: default }
+main { padding: 14px 16px 12px; display: grid; gap: 14px }
+svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+button, input { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0 }
+button { cursor: default }
+:focus { outline: none } :focus-visible { outline: 2px solid rgb(var(--ink) / .7); outline-offset: 2px }
+.dim { color: rgb(var(--ink) / .72) }
+header, footer { display: flex; align-items: center; justify-content: space-between; min-height: 28px }
+header h1 { font-size: 15px; font-weight: 600; margin: 0 }
+.layer { display: flex; align-items: center; gap: 2px; font-size: 15px; font-weight: 600; border-radius: 8px } .layer span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 210px }
+.round { width: 30px; height: 30px; border-radius: 15px; display: grid; place-items: center; color: rgb(var(--ink) / .75) } .round:hover { background: var(--soft); color: rgb(var(--ink)) }
+input[type=checkbox] { appearance: none; -webkit-appearance: none; width: 38px; height: 22px; border-radius: 11px; background: rgb(var(--ink) / .18); position: relative; transition: background .18s; flex: none }
+input[type=checkbox]::after { content: ""; position: absolute; inset: 2px auto 2px 2px; width: 18px; border-radius: 9px; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .3); transition: transform .22s cubic-bezier(.3, 1.4, .5, 1) }
+input[type=checkbox]:checked { background: var(--pick) } input[type=checkbox]:checked::after { transform: translateX(16px); background: var(--onpick) }
+
+#pad { position: relative; height: 180px; transition: opacity .2s } .off #pad { opacity: .4 }
+#pad button { position: absolute; overflow: hidden; background: var(--soft); box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 rgb(255 255 255 / .12) }
+#pad .edge i { position: absolute; background: var(--fill); transition: height .12s, width .12s }
+#pad .edge svg { position: absolute; z-index: 1 } #pad .edge.lit svg { color: var(--onfill) }
+#pad [data-sel="left"], #pad [data-sel="right"] { top: 42px; bottom: 42px; width: 34px; border-radius: 17px } #pad [data-sel="left"] { left: 0 } #pad [data-sel="right"] { right: 0 }
+#pad [data-sel="top"], #pad [data-sel="bottom"] { left: 42px; right: 42px; height: 34px; border-radius: 17px } #pad [data-sel="top"] { top: 0 } #pad [data-sel="bottom"] { bottom: 0 }
+.vert i { inset: auto 0 0; height: var(--p, 0%) } .vert svg { left: 7px; bottom: 7px }
+.horz i { inset: 0 auto 0 0; width: var(--p, 0%) } .horz svg { left: 8px; top: 7px }
+#pad .corner { width: 34px; height: 34px; border-radius: 12px; display: grid; place-items: center } #pad .corner svg { width: 18px; height: 18px }
+#pad .corner.none { color: rgb(var(--ink) / .4) }
+[data-sel=tl] { left: 0; top: 0 } [data-sel=tr] { right: 0; top: 0 } [data-sel=bl] { left: 0; bottom: 0 } [data-sel=br] { right: 0; bottom: 0 }
+#pad button.sel { box-shadow: inset 0 0 0 2px rgb(var(--ink) / .85) }
+#mid { position: absolute; inset: 42px; display: grid; place-content: center; text-align: center; gap: 2px; pointer-events: none }
+#mid b { font-size: 30px; font-weight: 500; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums } #mid b.word { font-size: 17px; font-weight: 600; letter-spacing: 0 }
+#dot { position: absolute; width: 22px; height: 22px; margin: -11px; border-radius: 50%; background: rgb(var(--ink) / .28); box-shadow: 0 0 0 1.5px rgb(var(--ink) / .65); opacity: 0; transition: opacity .25s; pointer-events: none; z-index: 2 } #dot.on { opacity: 1; transition: none }
+
+.grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px }
+.grid button { display: grid; justify-items: center; align-content: start; gap: 4px; padding: 8px 2px 7px; border-radius: 12px; font-size: 11px; line-height: 1.2; text-align: center } .grid button:hover { background: var(--soft) }
+.grid button[aria-pressed=true] { background: var(--pick); color: var(--onpick) }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px } .row > span { flex: 1 }
+.chips { display: flex; flex-wrap: wrap; gap: 6px }
+.chip { height: 30px; padding: 0 13px; border-radius: 15px; background: var(--soft); box-shadow: inset 0 0 0 1px var(--line); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .chip:hover { box-shadow: inset 0 0 0 1px rgb(var(--ink) / .4) } .chip.sq { padding: 0 5px }
+.seg { display: flex; background: var(--soft); border-radius: 10px; padding: 2px; box-shadow: inset 0 0 0 1px var(--line) } .seg button { height: 24px; padding: 0 9px; border-radius: 8px; font-size: 12px } .seg button[aria-pressed=true] { background: var(--pick); color: var(--onpick) }
+.slide { position: relative; height: 34px; border-radius: 12px; background: var(--soft); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; display: flex; align-items: center; justify-content: space-between; padding: 0 12px } .slide::before { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--p); background: rgb(var(--ink) / .16) } .slide > * { position: relative }
+.slide input { position: absolute; inset: 0; width: 100%; opacity: 0 } .slide:focus-within { box-shadow: inset 0 0 0 2px rgb(var(--ink) / .6) }
+.field { display: flex; gap: 6px } .field input { flex: 1; height: 30px; padding: 0 12px; border-radius: 15px; background: var(--soft); box-shadow: inset 0 0 0 1px var(--line); user-select: text; -webkit-user-select: text } .field input::placeholder { color: rgb(var(--ink) / .5) }
+.menu { display: grid; gap: 2px } .menu .row { border-radius: 10px; padding: 0 4px 0 10px; min-height: 34px } .menu .row:hover, .menu .row.on { background: var(--soft) } .menu .row > button:first-child { flex: 1; text-align: left; height: 34px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.note { background: var(--soft); border-radius: 12px; padding: 10px 12px; display: flex; gap: 10px; align-items: center } .note span { flex: 1; font-size: 12px }
+.go { height: 28px; padding: 0 12px; border-radius: 14px; background: var(--pick); color: var(--onpick) }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+</style></head><body><main id="app"></main>
+<script>
+const NAME = 'panel';
+/*SHARED*/
+const app = document.getElementById('app');
+const EDGES = ['left', 'right', 'top', 'bottom'], CORNERS = ['tl', 'tr', 'bl', 'br'];
+const WHERE = { left: 'Left edge', right: 'Right edge', top: 'Top edge', bottom: 'Bottom edge', tl: 'Top left', tr: 'Top right', bl: 'Bottom left', br: 'Bottom right' };
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+let S = null, view = 'main', sel = null, layer = 0, menu = false, ask = null, slot = null, naming = false, sizing = 0, copied = '';
+
+const cfg = () => S.config;
+const save = () => { send({ op: 'config', config: cfg() }); draw(); };
+const edges = () => (cfg().layers[layer] || cfg().layers[0]).edges;
+const timerText = s => s > 60 ? `${Math.ceil(s / 60)} min` : s > 0 ? `${Math.ceil(s)} s` : 'Off';
+
+function share(c) { return c === 'timer' ? Math.min(1, S.timer / 5400) : LEVELS.includes(c) ? S.levels[c] ?? 0 : 0; }
+
+function pad() {
+  return `<div id="pad">${EDGES.map((e, i) => { const c = edges()[i];
+      return `<button class="edge ${i < 2 ? 'vert' : 'horz'} ${sel === e ? 'sel' : ''}" data-sel="${e}" aria-label="${WHERE[e]}: ${CONTROLS[c]}"><i></i>${icon(c)}</button>`; }).join('')}
+    ${CORNERS.map((k, i) => { const fan = cfg().fan_corner === k, a = split(cfg().corners[i])[0], n = fan && a === 'none' ? 'fan' : a;
+      return `<button class="corner ${n} ${sel === k ? 'sel' : ''}" data-sel="${k}" aria-label="${WHERE[k]}: ${esc(actionName(cfg().corners[i]))}">${icon(n)}</button>`; }).join('')}
+    <div id="mid"></div><div id="dot"></div></div>`;
+}
+
+function mid() {
+  const el = document.getElementById('mid'); if (!el) return;
+  let big = '', small = '', word = true;
+  if (!S.trackpad) [big, small] = ['No trackpad', 'Connect one to start'];
+  else if (!cfg().on) big = 'Paused';
+  else if (EDGES.includes(sel)) { const c = edges()[EDGES.indexOf(sel)];
+    if (LEVELS.includes(c)) { const v = S.levels[c]; [big, small, word] = v == null ? ['Not here', 'This Mac has none', true] : [Math.round(v * 100), CONTROLS[c], false]; }
+    else if (c === 'timer') [big, small] = [timerText(S.timer), CONTROLS[c]];
+    else [big, small] = [CONTROLS[c], WHERE[sel]]; }
+  else if (sel) { const a = cfg().corners[CORNERS.indexOf(sel)]; [big, small] = [actionName(a), a === 'none' ? WHERE[sel] : 'Double-tap']; }
+  else if (S.timer > 0) [big, small] = [timerText(S.timer), 'left to focus'];
+  else [big, small] = ['Slide an edge', 'or pick one to change it'];
+  el.innerHTML = `<b class="${word ? 'word' : ''}"></b><span class="dim"></span>`;
+  el.children[0].textContent = big; el.children[1].textContent = small;
+  EDGES.forEach((e, i) => { const b = app.querySelector(`[data-sel="${e}"]`), p = share(edges()[i]);
+    b.style.setProperty('--p', `${p * 100}%`); b.classList.toggle('lit', p > (i < 2 ? .22 : .12)); });
+}
+
+const grid = (all, now) => `<div class="grid">${Object.entries(all).map(([k, n]) => `<button data-pick="${k}" aria-pressed="${k === now}">${icon(k)}${n}</button>`).join('')}</div>`;
+const field = (id, hint, go) => `<form class="field" data-form="${id}"><input id="text" placeholder="${hint}" maxlength="60" autocomplete="off" spellcheck="false" aria-label="${hint}"><button class="go">${go}</button></form>`;
+
+function detail() {
+  if (ask) return field('ask', ask === 'app' ? 'App name, like Safari' : 'Name of a Shortcut', 'Set');
+  if (EDGES.includes(sel)) return grid(CONTROLS, edges()[EDGES.indexOf(sel)]);
+  if (sel) { const fan = cfg().fan_corner === sel;
+    const holds = `<label class="row"><span>Hold to open the fan</span><input type="checkbox" id="fan" ${fan ? 'checked' : ''}></label>`;
+    const items = !fan ? '' : `<div class="chips">${cfg().fan.map((f, i) => `<button class="chip sq ${slot === i ? 'go' : ''}" data-slot="${i}" title="${esc(actionName(f))}" aria-label="Fan ${i + 1}: ${esc(actionName(f))}">${icon(split(f)[0])}</button>`).join('')}
+      ${cfg().fan.length < 6 ? `<button class="chip sq" data-do="addslot" aria-label="Add to the fan">${icon('plus')}</button>` : ''}</div>`;
+    const now = slot === null ? cfg().corners[CORNERS.indexOf(sel)] : cfg().fan[slot];
+    return holds + items + grid(ACTIONS, split(now)[0]); }
+  if (naming) return field('scene', 'Name this scene', 'Save');
+  return `<div class="chips">${cfg().scenes.map((s, i) => `<button class="chip" data-scene="${i}" title="Right-click to remove">${esc(s.name)}</button>`).join('')}
+    <button class="chip sq" data-do="name" aria-label="Save the levels you have now as a scene" title="Save the levels you have now">${icon('plus')}</button></div>`;
+}
+
+function layers() {
+  const L = cfg().layers, a = S.app, has = L.some(l => l.app && l.app === a?.bundle);
+  return `<div class="menu">${L.map((l, i) => `<div class="row ${i === layer ? 'on' : ''}"><button data-layer="${i}">${esc(l.name)}</button>${i ? `<button class="round" data-drop="${i}" aria-label="Remove ${esc(l.name)}">${icon('x')}</button>` : ''}</div>`).join('')}
+    ${a?.bundle && !has ? `<div class="row"><button data-do="addapp">Add edges just for ${esc(a.name)}</button></div>` : ''}</div>`;
+}
+
+const seg = (key, opts, now) => `<div class="seg">${opts.map(([v, n]) => `<button data-set="${key}" data-v='${JSON.stringify(v)}' aria-pressed="${v === now}">${n}</button>`).join('')}</div>`;
+const near = (list, v) => list.reduce((a, b) => Math.abs(b - v) < Math.abs(a - v) ? b : a);
+const sw = (key, text) => `<label class="row"><span>${text}</span><input type="checkbox" data-key="${key}" ${cfg()[key] ? 'checked' : ''}></label>`;
+const slide = (key, text, min, max, step, fmt) => `<label class="slide" style="--p:${(cfg()[key] - min) / (max - min) * 100}%"><span>${text}</span><span class="dim">${fmt(cfg()[key])}</span><input type="range" data-key="${key}" min="${min}" max="${max}" step="${step}" value="${cfg()[key]}" aria-label="${text}"></label>`;
+const FMT = { speed: v => `${(+v).toFixed(2).replace(/0$/, '')}×`, width: v => `${Math.round(v * 100)}%` };
+
+function feel() { const c = cfg();
+  return `<header><button class="layer" data-do="main">${icon('back')}<span>Feel</span></button></header>
+    <div class="row"><span>Haptics</span>${seg('haptics', [[0, 'Off'], [1, 'Light'], [2, 'Medium'], [3, 'Strong']], c.haptics)}</div>
+    ${slide('speed', 'Speed', .5, 4, .25, FMT.speed)}${slide('width', 'Edge width', .04, .2, .01, FMT.width)}
+    <div class="row"><span>Start area</span>${seg('area', [[1, 'All'], [.75, '¾'], [.5, '½'], [.25, '¼']], near([1, .75, .5, .25], c.area))}</div>
+    <div class="row"><span>Only while holding</span>${seg('require', [['', 'Off'], ['fn', 'fn'], ['alt', '⌥']], c.require)}</div>
+    ${sw('precise', 'Always fine steps')}${sw('hold_pointer', 'Keep the pointer still')}${sw('glide', 'Scrolling glides')}${sw('hud', 'Show levels on screen')}${sw('mouse', 'Magic Mouse sides')}
+    <label class="row"><span>Open at login</span><input type="checkbox" id="login" ${S.login ? 'checked' : ''}></label>
+    <span class="dim">Hold ⇧⌥ while you slide for quarter steps.</span>
+    ${S.build ? `<button class="chip" data-do="check">${copied || 'Copy a health check'}</button>` : ''}`;
+}
+
+function draw() {
+  if (!S) return;
+  if (layer >= cfg().layers.length) layer = 0;
+  const typed = document.getElementById('text')?.value;
+  document.body.classList.toggle('off', !cfg().on);
+  app.innerHTML = view === 'feel' ? feel() : `<header><button class="layer" data-do="menu" aria-expanded="${menu}"><span>${esc(cfg().layers[layer].name)}</span>${icon('down')}</button>
+      <input type="checkbox" data-key="on" aria-label="Rim is on" ${cfg().on ? 'checked' : ''}></header>
+    ${menu ? layers() : pad() + (S.trusted ? '' : `<div class="note"><span>Windows, shortcuts, tracks and a still pointer need Accessibility access.</span><button class="go" data-do="trust">Allow</button></div>`) + detail()}
+    <footer><button class="round" data-do="feel" aria-label="Feel" title="Feel">${icon('sliders')}</button><button class="round" data-do="quit" aria-label="Quit Rim" title="Quit Rim">${icon('power')}</button></footer>`;
+  mid();
+  const t = document.getElementById('text'); if (t) { if (typed) t.value = typed; t.focus(); }
+  const h = Math.ceil(app.getBoundingClientRect().height);
+  if (h !== sizing) { sizing = h; send({ op: 'size', h }); }
+}
+
+const DO = {
+  menu() { menu = !menu; sel = ask = slot = null; }, main() { view = 'main'; }, feel() { view = 'feel'; menu = false; }, name() { naming = true; },
+  check() { send({ op: 'check' }); },
+  trust() { send({ op: 'trust' }); }, quit() { send({ op: 'quit' }); },
+  addapp() { cfg().layers.push({ app: S.app.bundle, name: S.app.name, edges: [...cfg().layers[0].edges] }); layer = cfg().layers.length - 1; menu = false; save(); },
+  addslot() { cfg().fan.push('screenshot'); slot = cfg().fan.length - 1; save(); },
+};
+function assign(id) {
+  if (EDGES.includes(sel)) edges()[EDGES.indexOf(sel)] = id;
+  else if (slot === null) cfg().corners[CORNERS.indexOf(sel)] = id;
+  else if (id === 'none') { if (cfg().fan.length > 2) cfg().fan.splice(slot, 1); slot = null; }
+  else cfg().fan[slot] = id;
+  save();
+}
+app.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) { if (!e.target.closest('label, form, .menu') && sel) { sel = ask = slot = null; draw(); } return; }
+  const d = b.dataset;
+  if (d.sel) { sel = sel === d.sel ? null : d.sel; ask = slot = null; naming = false; draw(); }
+  else if (d.pick) { if (!EDGES.includes(sel) && (d.pick === 'app' || d.pick === 'shortcut')) { ask = d.pick; draw(); } else assign(d.pick); }
+  else if (d.slot) { slot = slot === +d.slot ? null : +d.slot; draw(); }
+  else if (d.scene) send({ op: 'run', id: `scene:${cfg().scenes[d.scene].name}` });
+  else if (d.layer) { layer = +d.layer; menu = false; draw(); }
+  else if (d.drop) { cfg().layers.splice(+d.drop, 1); layer = 0; save(); }
+  else if (d.set) { cfg()[d.set] = JSON.parse(d.v); save(); }
+  else if (d.do) { DO[d.do](); draw(); }
+});
+// Right-click a scene to remove it.
+app.addEventListener('contextmenu', e => { e.preventDefault(); const s = e.target.closest('[data-scene]'); if (s) { cfg().scenes.splice(+s.dataset.scene, 1); save(); } });
+app.addEventListener('submit', e => { e.preventDefault(); const v = document.getElementById('text').value.trim(), was = e.target.dataset.form, k = ask;
+  document.getElementById('text').value = ''; ask = null; naming = false;
+  if (v && was === 'ask') assign(`${k}:${v}`); else { if (v) send({ op: 'scene', name: v }); draw(); } });
+app.addEventListener('change', e => { const t = e.target;
+  if (t.id === 'fan') { cfg().fan_corner = t.checked ? sel : null; slot = null; save(); }
+  else if (t.id === 'login') { S.login = t.checked; send({ op: 'login', on: t.checked }); }
+  else if (t.dataset.key && t.type === 'checkbox') { cfg()[t.dataset.key] = t.checked; save(); } });
+app.addEventListener('input', e => { const t = e.target; if (t.type !== 'range') return; const k = t.dataset.key;
+  cfg()[k] = +t.value; const s = t.parentNode; s.style.setProperty('--p', `${(t.value - t.min) / (t.max - t.min) * 100}%`); s.children[1].textContent = FMT[k](t.value); send({ op: 'config', config: cfg() }); });
+addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (ask || naming || sel || menu || view !== 'main') { ask = slot = sel = null; naming = menu = false; view = 'main'; draw(); } else send({ op: 'close' }); });
+
+rim.state = s => { const same = S && JSON.stringify(s.config) === JSON.stringify(S.config) && s.trusted === S.trusted && s.login === S.login && s.app?.bundle === S.app?.bundle && s.trackpad === S.trackpad;
+  S = s; same ? mid() : draw(); };
+rim.copied = ok => { copied = ok ? 'Copied' : 'Could not copy'; draw(); setTimeout(() => { copied = ''; draw(); }, 2500); };
+rim.levels = l => { if (S) { S.levels = l; mid(); } };
+rim.opened = l => { layer = l; view = 'main'; sel = ask = slot = null; menu = naming = false; draw(); };
+rim.touch = pts => { const d = document.getElementById('dot'); if (!d) return; const p = pts[0]; d.classList.toggle('on', !!p); if (p) { d.style.left = `${p[0] * 100}%`; d.style.top = `${(1 - p[1]) * 100}%`; } };
+send({ op: 'ready', from: NAME });
+</script></body></html>

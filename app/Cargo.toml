@@ -1,0 +1,15 @@
+[package]
+name = "rim"
+version = "0.2.0"
+edition = "2021"
+
+[dependencies]
+rim-core = { path = "../core" }
+serde_json = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit = "0.3"
+objc2-web-kit = "0.3"

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Rim HUD</title>
+<style>
+:root { color-scheme: light dark } :root[data-theme=light] { color-scheme: light } :root[data-theme=dark] { color-scheme: dark }
+:root { --ink: 20 24 28; --fill: rgb(20 24 28 / .8); --on: #fff; --pick: rgb(255 255 255 / .6) }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --ink: 255 255 255; --pick: rgb(255 255 255 / .24); --fill: rgb(255 255 255 / .92); --on: #15191d } }
+:root[data-theme=dark] { --ink: 255 255 255; --pick: rgb(255 255 255 / .24); --fill: rgb(255 255 255 / .92); --on: #15191d }
+* { box-sizing: border-box }
+html, body { height: 100%; margin: 0; overflow: hidden; background: transparent }
+body { color: rgb(var(--ink)); font: 500 14px/1 -apple-system, "SF Pro Text", Inter, system-ui, sans-serif; user-select: none; -webkit-user-select: none; cursor: default }
+svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+#out { height: 100% }
+.level { position: absolute; inset: 0; border-radius: 28px; overflow: hidden }
+.level i { position: absolute; background: var(--fill); transition: height .09s, width .09s }
+.v i { inset: auto -8px 0; height: var(--p); border-radius: 14px 14px 0 0; transform: rotate(var(--tilt, 0deg)) scale(1.06); transform-origin: 50% 0; transition: height .09s, transform .35s cubic-bezier(.3, 1.8, .5, 1) }
+.h i { inset: 0 auto 0 0; width: var(--p); border-radius: 0 14px 14px 0 }
+.level svg { position: absolute; width: 24px; height: 24px; color: rgb(var(--ink) / .85) }
+.v svg { left: 16px; bottom: 15px } .h svg { left: 15px; top: 16px }
+.level.lit svg { color: var(--on) }
+.level b { position: absolute; font-weight: 600; font-variant-numeric: tabular-nums }
+.v b { top: 20px; left: 0; right: 0; text-align: center } .h b { right: 20px; top: 21px }
+.level.over b { color: var(--on) }
+.toast { height: 100%; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 0 20px; white-space: nowrap }
+.toast span { overflow: hidden; text-overflow: ellipsis; line-height: 1.3 }
+.toast svg { width: 24px; height: 24px; flex: none }
+.toast svg.go { animation: go .28s cubic-bezier(.2, .8, .3, 1) }
+.snap { position: relative; width: 58px; height: 36px; flex: none; border-radius: 9px; box-shadow: inset 0 0 0 1.5px rgb(var(--ink) / .5) } .snap i { position: absolute; top: 4px; bottom: 4px; left: calc(4px + var(--x) * 50px); width: calc(var(--w) * 50px); border-radius: 5px; background: var(--fill); transition: left .16s cubic-bezier(.2, .8, .3, 1), width .16s cubic-bezier(.2, .8, .3, 1) }
+@keyframes go { from { transform: translateX(calc(var(--d) * -12px)); opacity: 0 } }
+.fan { position: absolute; inset: 0; width: 100%; height: 100% }
+.fan path.pick { fill: var(--pick); stroke: none }
+.fan line { stroke: rgb(var(--ink) / .14); stroke-width: 1 }
+.fan text { fill: currentColor; stroke: none; font-size: 15px; font-weight: 600; text-anchor: middle; dominant-baseline: middle }
+.fan g { opacity: .72 } .fan g.on { opacity: 1 }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important } }
+</style></head><body><div id="out"></div>
+<script>
+const NAME = 'hud';
+/*SHARED*/
+const out = document.getElementById('out');
+let shape = '', last = 0;
+
+const VIEW = {
+  level({ edge, control, value, minutes }) {
+    const v = edge === 'left' || edge === 'right';
+    const key = `level${v}${control}`;
+    if (shape !== key) out.innerHTML = `<div class="level ${v ? 'v' : 'h'}"><i></i>${icon(control)}<b></b></div>`;
+    const el = out.firstChild, pct = Math.round(value * 100);
+    el.style.setProperty('--p', `${value * 100}%`);
+    if (shape === key) el.style.setProperty('--tilt', `${Math.max(-7, Math.min(7, (value - last) * 160))}deg`);
+    clearTimeout(VIEW.t); VIEW.t = setTimeout(() => el.style.setProperty('--tilt', '0deg'), 60);
+    el.classList.toggle('lit', value > (v ? .13 : .1));
+    el.classList.toggle('over', value > (v ? .87 : .9));
+    el.lastChild.textContent = minutes === undefined ? pct : minutes ? `${minutes} min` : 'Off';
+    last = value; shape = key;
+  },
+  step({ control, dir }) {
+    out.innerHTML = `<div class="toast">${icon(control)}<span>${STEP[control]?.[dir > 0 ? 1 : 0] ?? ''}</span></div>`;
+    const s = out.querySelector('svg'); s.classList.add('go'); s.style.setProperty('--d', dir); shape = '';
+  },
+  window({ slot, x, w }) {
+    if (shape !== 'window') out.innerHTML = '<div class="toast"><div class="snap"><i></i></div><span></span></div>';
+    const s = out.querySelector('.snap').style; s.setProperty('--x', x); s.setProperty('--w', w);
+    out.querySelector('span').textContent = SLOTS[slot]; shape = 'window';
+  },
+  toast({ icon: i, text }) {
+    out.innerHTML = `<div class="toast">${icon(i)}<span></span></div>`;
+    out.querySelector('span').textContent = text; shape = '';
+  },
+  fan({ corner, items, aim }) {
+    const R = 300, n = items.length, right = corner[1] === 'r', bottom = corner[0] === 'b';
+    const at = (r, a) => { const x = r * Math.cos(a), y = r * Math.sin(a); return [right ? R - x : x, bottom ? R - y : y].map(k => k.toFixed(1)); };
+    const step = Math.PI / 2 / n, flip = right !== bottom;
+    const wedge = i => { const a = i * step, b = a + step, s = flip ? 0 : 1;
+      return `<path class="pick" d="M${at(132, a)}L${at(R, a)}A${R} ${R} 0 0 ${s} ${at(R, b)}L${at(132, b)}A132 132 0 0 ${1 - s} ${at(132, a)}z"/>`; };
+    const [tx, ty] = at(92, Math.PI / 4);
+    out.innerHTML = `<svg class="fan" viewBox="0 0 ${R} ${R}">${aim === null ? '' : wedge(aim)}
+      ${items.slice(1).map((_, i) => { const [a, b] = at(150, (i + 1) * step), [c, d] = at(R - 18, (i + 1) * step); return `<line x1="${a}" y1="${b}" x2="${c}" y2="${d}"/>`; }).join('')}
+      ${items.map((id, i) => { const [x, y] = at(222, (i + .5) * step); return `<g class="${i === aim ? 'on' : ''}" transform="translate(${x - 16} ${y - 16}) scale(1.34)">${P[split(id)[0]] || P.none}</g>`; }).join('')}
+      <text x="${tx}" y="${ty}"></text></svg>`;
+    out.querySelector('text').textContent = aim === null ? '' : actionName(items[aim]);
+    shape = '';
+  },
+  hide() {},
+};
+const STEP = { tabs: ['Previous tab', 'Next tab'], undo: ['Undo', 'Redo'], zoom: ['Zoom out', 'Zoom in'], spaces: ['Left', 'Right'], track: ['Previous track', 'Next track'], seek: ['Back', 'Forward'], apps: ['Previous app', 'Next app'], history: ['Back', 'Forward'] };
+const SLOTS = ['Left third', 'Left half', 'Left two thirds', 'Full', 'Right two thirds', 'Right half', 'Right third'];
+rim.hud = m => VIEW[m.kind]?.(m);
+send({ op: 'ready', from: NAME });
+</script></body></html>

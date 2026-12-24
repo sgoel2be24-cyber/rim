@@ -1,0 +1,9 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ x86_64-macos, arm64-macos ]
+install-name: '/usr/lib/libobjc.A.dylib'
+current-version: 1
+exports:
+  - targets: [ x86_64-macos, arm64-macos ]
+    symbols: [ _objc_msgSend, _objc_msgSend_stret, _objc_msgSendSuper_stret, _objc_msgSend_fpret, _objc_msgSendSuper, _objc_retain, _objc_release, _objc_autorelease, _objc_retainAutoreleasedReturnValue, _objc_claimAutoreleasedReturnValue, _objc_retainAutoreleaseReturnValue, _objc_autoreleaseReturnValue, _objc_autoreleasePoolPush, _objc_autoreleasePoolPop, _objc_alloc, _objc_allocWithZone, _objc_opt_self, _objc_getClass, _objc_getMetaClass, _objc_lookUpClass, _objc_getProtocol, _objc_allocateClassPair, _objc_registerClassPair, _objc_disposeClassPair, _objc_exception_throw, _objc_begin_catch, _objc_end_catch, _objc_exception_rethrow, _objc_terminate, ___objc_personality_v0, __objc_empty_cache, _sel_registerName, _sel_getName, _class_getName, _class_getSuperclass, _class_getInstanceMethod, _class_getInstanceVariable, _class_getInstanceSize, _class_addMethod, _class_addIvar, _class_addProtocol, _class_conformsToProtocol, _class_isMetaClass, _class_respondsToSelector, _object_getClass, _object_getClassName, _object_setClass, _method_getTypeEncoding, _method_getImplementation, _ivar_getOffset, _ivar_getTypeEncoding, _protocol_getMethodDescription, _protocol_getName, _protocol_isEqual, _objc_initWeak, _objc_destroyWeak, _objc_loadWeakRetained, _objc_copyWeak, _objc_moveWeak, _objc_retainBlock, _objc_debug_autoreleasepoolpage_child_offset ]
+...

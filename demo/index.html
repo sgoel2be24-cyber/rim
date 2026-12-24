@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rim trackpad demo</title>
+<meta name="claude:search" content="Rim, a glass menu bar app that turns the edges of a Mac trackpad into sliders. This page is a playable demo: a drawn Mac desktop above a large glass trackpad. Drag the edges for volume, brightness, a focus timer, tracks, tabs or moving a window, hold the top left corner for a fan of actions, and open the panel to change what each edge does. Similar to Brink, a trackpad edge gesture or trackpad slider app.">
+<style>
+:root { color-scheme: dark; --glass: rgb(255 255 255 / .13); --rim: inset 0 0 0 1px rgb(255 255 255 / .2), inset 0 1.5px 0 rgb(255 255 255 / .4), 0 18px 50px rgb(4 18 24 / .35); --ink: #fff; --key: .35 }
+.light { --glass: rgb(255 255 255 / .5); --ink: #131b20 }
+* { box-sizing: border-box; min-width: 0 }
+html, body { height: 100%; margin: 0 }
+body { background: #10252e; color: #fff; font: 500 14px/1.4 -apple-system, "SF Pro Text", Inter, system-ui, sans-serif; display: grid; grid-template-rows: minmax(0, 1fr) auto; overflow: hidden; user-select: none; -webkit-user-select: none }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0 } :focus-visible { outline: 2px solid #fff; outline-offset: 2px }
+svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+.glass { background: var(--glass); -webkit-backdrop-filter: blur(26px) saturate(1.5); backdrop-filter: blur(26px) saturate(1.5); box-shadow: var(--rim) }
+
+#screen { position: relative; overflow: hidden; border-radius: 0 0 22px 22px; color: var(--ink); isolation: isolate }
+#wall { position: absolute; inset: 0 -10%; width: 120%; height: 100%; z-index: -1; transition: transform .5s cubic-bezier(.2, .8, .2, 1) }
+#wall .day { opacity: 0; transition: opacity .5s } .light #wall .day { opacity: 1 }
+#dim { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 30 }
+#bar { position: absolute; inset: 0 0 auto; height: 34px; display: flex; align-items: center; gap: 16px; padding: 0 14px; font-size: 13px; z-index: 5 }
+#bar b { font-weight: 700 } #bar .r { margin-left: auto; display: flex; align-items: center; gap: 12px }
+#rim { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border-radius: 8px; font-variant-numeric: tabular-nums } #rim:hover, #rim[aria-expanded=true] { background: rgb(255 255 255 / .22) }
+#rim svg { width: 19px; height: 19px }
+#win { position: absolute; left: 50%; top: 52px; bottom: 84px; width: min(620px, calc(100% - 32px)); transform: translateX(-50%); border-radius: 20px; overflow: hidden; display: flex; flex-direction: column; transition: transform .4s cubic-bezier(.2, .8, .2, 1), left .28s cubic-bezier(.2, .8, .2, 1), width .28s cubic-bezier(.2, .8, .2, 1), opacity .3s }
+.gone #win { transform: translateX(-50%) translateY(70%) scale(.9); opacity: 0 }
+#top { height: 42px; flex: none; display: flex; align-items: center; gap: 7px; padding: 0 14px } #top > i { width: 11px; height: 11px; border-radius: 6px; background: currentColor; opacity: .32 }
+#title { flex: 1; display: flex; gap: 4px; margin-left: 10px; font-weight: 600 }
+#title span { flex: 1; text-align: center; padding: 5px 8px; border-radius: 9px; opacity: .65; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } #title span.on { background: rgb(255 255 255 / .2); opacity: 1 }
+#body { flex: 1; overflow: hidden; padding: 6px 28px 28px; user-select: none } #zoom { transform-origin: 0 0 }
+#body h2 { font-size: 26px; line-height: 1.15; margin: 14px 0 10px; letter-spacing: -.01em } #body p { margin: 0 0 14px; font-size: 15px; font-weight: 400; line-height: 1.6; max-width: 62ch }
+#eq { display: flex; align-items: flex-end; justify-content: center; gap: 5px; height: 96px; margin: 26px 0 20px } #eq i { width: 7px; border-radius: 4px; background: currentColor; height: 6px }
+.song { text-align: center } .caret { display: inline-block; width: 2px; height: 1.1em; background: currentColor; vertical-align: -.18em; margin-left: 1px }
+#dock { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; padding: 5px; border-radius: 19px; z-index: 5 }
+#dock button { height: 44px; padding: 0 17px; border-radius: 14px } #dock button[aria-pressed=true] { background: rgb(255 255 255 / .26) }
+iframe { border: 0; display: block; color-scheme: dark; background: transparent } .light iframe { color-scheme: light }
+#panel { position: absolute; right: 12px; top: 40px; width: 320px; height: 420px; border-radius: 28px; overflow: hidden; z-index: 20; transition: opacity .16s, transform .22s cubic-bezier(.3, 1.3, .5, 1), visibility .22s; transform-origin: 100% 0 }
+#panel iframe { width: 320px; height: 100% } #panel.shut { opacity: 0; visibility: hidden; transform: translateY(-8px) }
+#hud { position: absolute; z-index: 25; pointer-events: none; opacity: 0; transition: opacity .22s; overflow: hidden } #hud.on { opacity: 1; transition: opacity .1s } #hud iframe { width: 100%; height: 100% }
+#lock { position: absolute; inset: 0; z-index: 28; display: grid; place-content: center; text-align: center; font-size: 15px; opacity: 0; visibility: hidden; transition: .3s; background: rgb(6 20 26 / .45); -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px); color: #fff } #lock.on { opacity: 1; visibility: visible } #lock b { font-size: 64px; font-weight: 600; line-height: 1; letter-spacing: -.02em }
+#flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 29 } #flash.on { animation: fl .5s } @keyframes fl { from { opacity: .85 } }
+
+#deck { padding: 12px 16px 14px; display: grid; justify-items: center; gap: 10px; background: linear-gradient(#1b2f38, #142730) }
+#keys { width: min(660px, 100%); height: 13px; border-radius: 6px; display: flex; gap: 4px } #keys i { flex: 1; border-radius: 4px; background: #0b171d; box-shadow: 0 0 calc(var(--key) * 11px) calc(var(--key) * 1.6px) rgb(214 240 255 / calc(var(--key) * .85)) }
+#pad { position: relative; height: min(31vh, 260px); aspect-ratio: 1.6; border-radius: 24px; background: linear-gradient(160deg, #35505b, #233c47); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .16), inset 0 1.5px 0 rgb(255 255 255 / .3), 0 6px 20px rgb(0 0 0 / .3); touch-action: none; cursor: crosshair; overflow: hidden }
+#pad .z { position: absolute; background: rgb(255 255 255 / .07); transition: background .2s; display: grid; place-items: center; color: rgb(255 255 255 / .62) } #pad .z.on { background: rgb(255 255 255 / .26); color: #fff }
+#pad .z svg { width: 21px; height: 21px }
+#well { position: absolute; border-radius: 13px; background: linear-gradient(160deg, #35505b, #233c47); box-shadow: 0 0 0 1px rgb(255 255 255 / .09) }
+#say { position: absolute; inset: 22%; display: grid; place-content: center; text-align: center; font-size: 16px; line-height: 1.4; pointer-events: none; color: rgb(255 255 255 / .92) }
+#fingers i { position: absolute; width: 38px; height: 38px; margin: -19px; border-radius: 50%; background: rgb(255 255 255 / .28); box-shadow: 0 0 0 1.5px rgb(255 255 255 / .75); pointer-events: none }
+#foot { font-size: 13px; color: rgb(255 255 255 / .72); margin: 0; text-align: center }
+@media (max-width: 520px) { #pad { height: auto; width: 100% } #bar .m { display: none } #panel { right: max(8px, calc(50% - 160px)) } #dock button { padding: 0 13px } #body { padding: 4px 20px 20px } }
+@media (max-height: 760px) { #eq { height: 44px; margin: 4px 0 8px } #body h2 { font-size: 21px; margin: 4px 0 } #win { bottom: 74px } #dock { bottom: 8px } #deck { padding: 9px 16px 10px; gap: 7px } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important } }
+</style></head><body>
+<div id="screen">
+  <svg id="wall" viewBox="0 0 1200 700" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs>
+    <linearGradient id="n" x2="0" y2="1"><stop stop-color="#16343f"/><stop offset=".5" stop-color="#5c8187"/><stop offset=".78" stop-color="#e8a57d"/></linearGradient>
+    <linearGradient id="d" x2="0" y2="1"><stop stop-color="#7fb9cf"/><stop offset=".75" stop-color="#fbe3c8"/></linearGradient>
+    <linearGradient id="w" x2="0" y2="1"><stop stop-color="#d98f6c"/><stop offset=".25" stop-color="#4d7680"/><stop offset="1" stop-color="#173540"/></linearGradient></defs>
+    <rect width="1200" height="700" fill="url(#n)"/><rect class="day" width="1200" height="700" fill="url(#d)"/>
+    <circle cx="815" cy="330" r="62" fill="#ffe8cf"/>
+    <path d="M0 420 130 330 250 388 420 236 560 356 660 300 800 404 930 322 1070 396 1200 330V560H0z" fill="#6d9095"/>
+    <path d="M420 236 560 356 500 344 452 372 424 318 370 330z" fill="#f4d3b8" opacity=".8"/>
+    <path d="M0 470 180 400 330 462 520 382 720 474 900 410 1060 462 1200 416V600H0z" fill="#3f6671"/>
+    <rect y="506" width="1200" height="194" fill="url(#w)"/><path d="M752 520h126M770 540h90M724 566h182M786 592h58" stroke="#ffe8cf" stroke-width="6" stroke-linecap="round" opacity=".6"/>
+    <path d="M0 700V540q90-46 190-20t190 92 230 88z" fill="#122a33"/><path d="M1200 700V566q-110-30-200 34T780 700z" fill="#0f242c"/>
+    <path d="m70 540 22-96 22 96zM126 552l17-76 18 76zM1090 584l24-104 24 104zM1046 598l16-70 17 70z" fill="#0c1e25"/></svg>
+  <div id="bar"><b id="app">Browser</b><span class="m">File</span><span class="m">Edit</span><span class="m">View</span>
+    <div class="r"><span id="awake" hidden></span><button id="rim" aria-label="Open Rim" aria-expanded="false"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-linecap="round"><rect x="1.75" y="3.25" width="14.5" height="11.5" rx="3.4" stroke-width="1.3"/><path d="M13.4 6.6v4.8" stroke-width="2"/></svg><span id="status"></span></button><span id="clock"></span></div></div>
+  <div id="win" class="glass"><div id="top"><i></i><i></i><i></i><div id="title"></div></div><div id="body"><div id="zoom"></div></div></div>
+  <div id="dock" class="glass"></div>
+  <div id="panel" class="glass shut"><iframe id="fpanel" src="panel.html" title="Rim panel"></iframe></div>
+  <div id="hud" class="glass"><iframe id="fhud" src="hud.html" title="Level" tabindex="-1"></iframe></div>
+  <div id="lock"><b></b>Locked. Touch the trackpad.</div><div id="flash"></div><div id="dim"></div>
+</div>
+<div id="deck"><div id="keys"></div>
+  <div id="pad" aria-label="Trackpad. Drag along an edge." role="application"><div id="zones"></div><div id="well"></div><div id="say">Loading</div><div id="fingers"></div></div>
+  <p id="foot">A drawn Mac running Rim's real gesture engine. Nothing here touches your own volume or screen.</p></div>
+<script src="engine.js"></script>
+<script src="demo.js"></script>
+</body></html>
