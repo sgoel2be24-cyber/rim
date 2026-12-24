@@ -328,6 +328,7 @@ pub fn next_output(dir: i32) -> Option<String> {
 }
 /// For the health check: every output by name.
 pub fn output_names() -> Vec<String> { outputs().into_iter().filter_map(device_name).collect() }
+pub fn output_name() -> Option<String> { device_name(device(false)?) }
 /// Bluetooth, or something in the headphone socket.
 pub fn on_headphones() -> bool {
     let Some(d) = device(false) else { return false };

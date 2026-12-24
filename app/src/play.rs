@@ -123,13 +123,17 @@ pub fn go() {
     say("And again brings it back", (volume() - loud).abs() < 0.02, format!("{:.2}", volume()));
     sys::set_level(Control::Volume, was);
 
-    let outputs = sys::output_names();
+    let (outputs, first) = (sys::output_names(), sys::output_name());
     let end = (0.55, 0.97);
     slide((0.3, 0.97), end);
     rest(end, 200);
     picture(&folder, "output", Some(end));
     lift();
-    say("Top edge names the output", !outputs.is_empty(), format!("{outputs:?}"));
+    let there = sys::output_name();
+    slide((0.55, 0.97), (0.3, 0.97));
+    lift();
+    let back = sys::output_name();
+    say("Top edge switches the output, and back", outputs.len() < 2 || (there != first && back == first), format!("{first:?} to {there:?} to {back:?}"));
 
     slide((0.03, 0.8), (0.03, 0.3));
     lift();
@@ -155,7 +159,8 @@ pub fn go() {
         at.len()
     });
     wheel(find("snapback"), None);
-    println!("     Window drawn at {} places on its way back", seen.join().unwrap_or(0));
+    let places = seen.join().unwrap_or(0);
+    say("And glides there", crate::mac::still() || places > 5, format!("seen at {places} places{}", if crate::mac::still() { ", with Reduce motion on" } else { "" }));
     if let (Some(w), Some(f)) = (NSWorkspace::sharedWorkspace().frontmostApplication().and_then(|a| Window::front(a.processIdentifier())), window()) {
         let t = sys::now();
         for i in 1..=5 { w.set_frame(Rect { w: f.w + i as f64, ..f }); }

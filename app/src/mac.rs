@@ -95,7 +95,8 @@ struct Pose {
 /// A borderless window with system glass behind a transparent web view.
 struct Surface { win: Retained<Glass>, glass: Retained<NSView>, web: Retained<WKWebView>, pose: Pose }
 
-fn still() -> bool { NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion() }
+/// People who turned on Reduce motion get none of the gliding.
+pub fn still() -> bool { NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion() }
 
 impl Surface {
     fn new(hub: &Hub, html: &str, size: NSSize, level: isize) -> Self {
@@ -770,6 +771,7 @@ fn health(devices: usize) -> Vec<String> {
     say("Other monitor", true, match sys::monitor_brightness() { Some(v) => format!("answers, {v:.2}"), None => "none that answers".into() });
     let solid = NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceTransparency();
     say("Glass", true, format!("{}{}", if glass_class().is_some() { "Liquid Glass" } else { "system blur" }, if solid { ", but Reduce transparency is on in System Settings, so it looks solid" } else { "" }));
+    say("Motion", true, if still() { "off, because Reduce motion is on in System Settings" } else { "on" }.into());
     say("Accessibility", sys::trusted(), String::new());
     say("Pointer filter", sys::filter_ready(), String::new());
     let keys: Vec<_> = "z=-[]".chars().map(|c| (c, sys::key_for(c))).collect();
