@@ -151,7 +151,7 @@ pub fn go() {
     say("Left edge dims past the end, and back", (0.15..0.7).contains(&dark) && back > 0.98, format!("{dark:.2}, then {back:.2}"));
 
     if let Some(was) = sys::get_level(Control::Warmth) {
-        let mut set = |v: f32| { sys::set_level(Control::Warmth, v); sys::settle(); wait(300); sys::get_level(Control::Warmth).unwrap_or(-1.0) };
+        let set = |v: f32| { sys::set_level(Control::Warmth, v); sys::settle(); wait(300); sys::get_level(Control::Warmth).unwrap_or(-1.0) };
         let (warm, cool) = (set(0.5), set(0.0));
         set(was);
         say("Warmth goes on and off", (warm - 0.5).abs() < 0.05 && cool == 0.0, format!("{was:.2} to {warm:.2} to {cool:.2}"));
