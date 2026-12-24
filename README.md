@@ -32,6 +32,10 @@ Volume, output, brightness, extra dim, warmth, key light, mic, scenes and the ti
 
 Needs macOS 13 or later. Liquid Glass needs macOS 26; before that Rim uses the system blur.
 
+## Quit and update
+
+Press the power button in the panel, ⌘Q while the panel is open, or right-click the menu bar icon and choose Quit Rim. If none of them works, run `killall Rim`; settings are saved as you change them. Opening a second copy of Rim closes the first.
+
 ## If something does not work
 
 In the panel, open Feel and choose Copy a health check. If the app will not open, run the same check from Terminal:

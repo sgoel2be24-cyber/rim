@@ -39,9 +39,20 @@ jobs:
         run: |
           open dist/Rim.app
           sleep 5
-          pgrep -x Rim
+          first=$(pgrep -x Rim)
+          cp -R dist/Rim.app /tmp/Rim.app
+          swap() { # open another copy, and expect it to be the only one left
+            old=$(pgrep -x Rim); open -n "$1"; sleep 6; now=$(pgrep -x Rim | tr '\n' ' ')
+            if [ "$(echo $now | wc -w)" -eq 1 ] && [ "$(echo $now)" != "$old" ]; then echo "ok   $2: $old, then $now"; else echo "FAIL $2: $old, then $now"; exit 1; fi
+          }
+          swap /tmp/Rim.app "A new copy takes over"
+          kill -STOP $(pgrep -x Rim)
+          swap dist/Rim.app "Even from a stuck one"
           pkill -x Rim
           cat ~/Library/Logs/Rim.log 2>/dev/null || true
+      - name: Quit from the menu bar icon
+        timeout-minutes: 1
+        run: dist/Rim.app/Contents/MacOS/Rim --play shots menu && echo "ok   The menu quits Rim"
       - name: Play gestures and check what the Mac did
         timeout-minutes: 3
         run: |

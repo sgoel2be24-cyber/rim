@@ -63,7 +63,20 @@ define_class!(
     }
     impl Hub {
         #[unsafe(method(clicked:))]
-        fn clicked(&self, _s: Option<&AnyObject>) { with(|a| a.toggle_panel()); }
+        fn clicked(&self, _s: Option<&AnyObject>) {
+            let e = NSApplication::sharedApplication(mtm()).currentEvent();
+            let second = e.is_some_and(|e| matches!(e.r#type(), NSEventType::RightMouseDown | NSEventType::RightMouseUp) || e.modifierFlags().contains(NSEventModifierFlags::Control));
+            if !second { with(|a| a.toggle_panel()); return; }
+            // A plain menu of the system's own, so there is a way out even if the panel is not answering.
+            let Some(Some(b)) = with(|a| { a.close_panel(); a.mac.item.button(mtm()) }) else { return };
+            let menu = NSMenu::new(mtm());
+            let quit = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(mtm()), ns_string!("Quit Rim"), Some(sel!(quit:)), ns_string!("")) };
+            unsafe { quit.setTarget(Some(self)) };
+            menu.addItem(&quit);
+            menu.popUpMenuPositioningItem_atLocation_inView(None, NSPoint::new(0.0, b.bounds().size.height + 6.0), Some(&b));
+        }
+        #[unsafe(method(quit:))]
+        fn quit(&self, _s: Option<&AnyObject>) { with(|a| a.shutdown()); sys::leave_now(0) }
         #[unsafe(method(slow:))]
         fn slow(&self, _t: Option<&AnyObject>) { with(|a| a.slow()); }
         #[unsafe(method(fast:))]
@@ -73,7 +86,7 @@ define_class!(
         #[unsafe(method(woke:))]
         fn woke(&self, _n: Option<&AnyObject>) { with(|a| a.restart_trackpads()); }
         #[unsafe(method(quitting:))]
-        fn quitting(&self, _n: Option<&AnyObject>) { with(|a| a.shutdown()); }
+        fn quitting(&self, _n: Option<&AnyObject>) { with(|a| a.shutdown()); sys::leave_now(0) }
     }
 );
 
@@ -700,7 +713,8 @@ impl App {
                 return;
             }
             "close" => { self.close_panel(); return; }
-            "quit" => { self.shutdown(); NSApplication::sharedApplication(mtm()).terminate(None); return; }
+            // Not through terminate: this runs inside a click on a page, and macOS would take the app apart around it.
+            "quit" => { self.shutdown(); sys::leave_now(0) }
             _ => return,
         }
         self.send_state();
@@ -829,8 +843,22 @@ pub fn whereabouts() -> Option<(sys::Rect, sys::Rect, bool)> {
     with(|a| Some((flip(a.panel.win.frame()), flip(a.mac.item.button(mtm())?.window()?.frame()), a.panel.win.isVisible())))?
 }
 
+/// Two copies would both answer every slide. The one just opened wins: the other is asked to quit, and made to if it
+/// does not. That is also what makes updating as simple as opening the new one.
+fn take_over() {
+    let Some(id) = NSBundle::mainBundle().bundleIdentifier() else { return };
+    let me = std::process::id() as i32;
+    let others: Vec<i32> = NSRunningApplication::runningApplicationsWithBundleIdentifier(&id).iter()
+        .filter(|a| a.processIdentifier() != me).map(|a| { a.terminate(); a.processIdentifier() }).filter(|p| *p > 0).collect();
+    for p in others {
+        for _ in 0..30 { if !sys::signal(p, 0) { break; } std::thread::sleep(std::time::Duration::from_millis(50)); }
+        if sys::signal(p, 0) { sys::signal(p, 9); }
+    }
+}
+
 pub fn run(play: bool) {
     let m = mtm();
+    take_over();
     let app = NSApplication::sharedApplication(m);
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
     sys::now();
@@ -846,6 +874,7 @@ pub fn run(play: bool) {
             b.setImage(Some(&img));
         }
         unsafe { b.setTarget(Some(&hub)); b.setAction(Some(sel!(clicked:))); }
+        b.sendActionOn(NSEventMask::LeftMouseUp | NSEventMask::RightMouseUp);
     }
 
     let hud = Surface::new(&hub, include_str!("../../ui/hud.html"), NSSize::new(240.0, 56.0), 25);

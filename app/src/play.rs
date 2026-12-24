@@ -94,6 +94,16 @@ pub fn go() {
     let find = |what: &str| order.iter().position(|a| a == what).unwrap();
     sys::prompt();
     wait(5000);
+    if std::env::args().any(|a| a == "menu") {
+        let Some((_, icon, _)) = sys::ask_main(crate::mac::whereabouts).flatten() else { sys::leave_now(1) };
+        sys::click(Point { x: icon.x + icon.w / 2.0, y: icon.y + icon.h / 2.0 }, true);
+        wait(600);
+        picture(&folder, "menu", None);
+        sys::first_in_menu();
+        wait(3000);
+        println!("FAIL The menu quits Rim: still running");
+        sys::leave_now(1);
+    }
     picture(&folder, "panel", None);
     let (t, e) = (sys::now(), effort());
     wait(3000);
@@ -197,23 +207,23 @@ pub fn go() {
     if let Some((panel, icon, open)) = see() {
         let on_icon = Point { x: icon.x + icon.w / 2.0, y: icon.y + icon.h / 2.0 };
         let outside = Point { x: 200.0, y: 300.0 };
-        if !open { sys::click(on_icon); }
+        if !open { sys::click(on_icon, false); }
         say("The panel is open", shown() == Some(true), format!("{panel:?}"));
-        sys::click(outside);
+        sys::click(outside, false);
         say("A click outside closes it", shown() == Some(false), String::new());
-        sys::click(on_icon);
+        sys::click(on_icon, false);
         say("The icon opens it", shown() == Some(true), String::new());
-        sys::click(on_icon);
+        sys::click(on_icon, false);
         say("The icon closes it", shown() == Some(false), String::new());
-        sys::click(on_icon);
+        sys::click(on_icon, false);
         wait(900);
         sys::escape();
         say("Escape closes it", shown() == Some(false), String::new());
-        sys::click(on_icon);
+        sys::click(on_icon, false);
         wait(900);
         let p = see().map_or(panel, |s| s.0);
         println!("     {failed} failed so far. Pressing the power button");
-        sys::click(Point { x: p.x + p.w - 31.0, y: p.y + p.h - 27.0 });
+        sys::click(Point { x: p.x + p.w - 31.0, y: p.y + p.h - 27.0 }, false);
         wait(5000);
         // Still here, so it did not work. Say what the app is stuck on.
         println!("FAIL The power button quits Rim: still running after 5 s, main thread {}", if see().is_some() { "free" } else { "stuck" });

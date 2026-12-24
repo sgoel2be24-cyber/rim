@@ -225,7 +225,7 @@ app.addEventListener('change', e => { const t = e.target;
   else if (t.dataset.key && t.type === 'checkbox') { cfg()[t.dataset.key] = t.checked; keep(); if (t.dataset.key === 'on') { document.body.classList.toggle('off', !t.checked); mid(); } } });
 app.addEventListener('input', e => { const t = e.target; if (t.type !== 'range') return; const k = t.dataset.key;
   cfg()[k] = +t.value; const s = t.parentNode; s.style.setProperty('--p', `${(t.value - t.min) / (t.max - t.min) * 100}%`); s.children[1].textContent = FMT[k](t.value); keep(); });
-addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (ask || naming || sel || menu || view !== 'main') { ask = slot = sel = null; naming = menu = false; view = 'main'; draw(); } else send({ op: 'close' }); });
+addEventListener('keydown', e => { if (e.metaKey && e.key === 'q') return DO.quit(); if (e.key !== 'Escape') return; if (ask || naming || sel || menu || view !== 'main') { ask = slot = sel = null; naming = menu = false; view = 'main'; draw(); } else send({ op: 'close' }); });
 
 rim.state = s => { const same = S && JSON.stringify(s.config) === JSON.stringify(S.config) && s.trusted === S.trusted && s.login === S.login && s.app?.bundle === S.app?.bundle && s.trackpad === S.trackpad;
   S = s; same ? mid() : draw(); };

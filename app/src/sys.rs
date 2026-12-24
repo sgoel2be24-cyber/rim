@@ -168,16 +168,23 @@ pub fn ask_main<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> Op
     rx.recv_timeout(Duration::from_secs(3)).ok()
 }
 
+/// Send a signal to a process of ours. Signal 0 only asks whether it is there.
+pub fn signal(pid: i32, what: c_int) -> bool {
+    private!("/usr/lib/libSystem.B.dylib", "kill", extern "C" fn(c_int, c_int) -> c_int).is_some_and(|f| f(pid, what) == 0)
+}
+
 /// A real click of the mouse, for the self-test.
-pub fn click(at: Point) {
+pub fn click(at: Point, right: bool) {
     let Some(make) = private!("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", "CGEventCreateMouseEvent", extern "C" fn(Ref, u32, Point, u32) -> Ref) else { return };
-    for kind in [5, 1, 2] { // move, down, up
-        let e = make(std::ptr::null_mut(), kind, at, 0);
+    for kind in if right { [5, 3, 4] } else { [5, 1, 2] } { // move, down, up
+        let e = make(std::ptr::null_mut(), kind, at, right as u32);
         if !e.is_null() { unsafe { CGEventPost(0, e); CFRelease(e); } }
         std::thread::sleep(Duration::from_millis(60));
     }
 }
 pub fn escape() { key(53, 0); }
+/// Choose the first thing in an open menu.
+pub fn first_in_menu() { for k in [125, 36] { key(k, 0); std::thread::sleep(Duration::from_millis(200)); } }
 
 extern "C" fn deliver(ctx: Ref) {
     let frame = unsafe { Box::from_raw(ctx as *mut Frame) };
