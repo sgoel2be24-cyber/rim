@@ -4,6 +4,7 @@ use crate::sys::{self, Frame, Rect, Window};
 use objc2_app_kit::NSWorkspace;
 use rim_core::{Config, Contact, Control};
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::process::Command;
 use std::time::Duration;
 
@@ -46,12 +47,18 @@ fn double_tap(at: (f32, f32)) {
     wait(700);
 }
 
-/// Processor time used so far by Rim and its pages, in seconds.
-fn effort() -> f64 {
-    let out = Command::new("/bin/ps").args(["-axo", "time=,comm="]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+/// Processor time used so far by Rim and by each of its pages, in seconds.
+fn effort() -> HashMap<i32, f64> {
+    let out = Command::new("/bin/ps").args(["-axo", "pid=,time=,comm="]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
     out.lines().filter(|l| l.ends_with("/Rim") || l.contains("com.apple.WebKit")).filter_map(|l| {
-        l.split_whitespace().next()?.split(':').try_fold(0.0, |sum, part| Some(sum * 60.0 + part.parse::<f64>().ok()?))
-    }).sum()
+        let mut words = l.split_whitespace();
+        let pid = words.next()?.parse().ok()?;
+        Some((pid, words.next()?.split(':').try_fold(0.0, |sum, part| Some(sum * 60.0 + part.parse::<f64>().ok()?))?))
+    }).collect()
+}
+/// The share of one processor used since then. Processes that have come or gone meanwhile do not count.
+fn share(t: f64, then: &HashMap<i32, f64>) -> f64 {
+    effort().iter().filter_map(|(p, now)| Some(now - then.get(p)?)).sum::<f64>() / (sys::now() - t) * 100.0
 }
 
 /// Take a picture, keeping the finger where it is meanwhile.
@@ -90,7 +97,7 @@ pub fn go() {
     picture(&folder, "panel", None);
     let (t, e) = (sys::now(), effort());
     wait(3000);
-    println!("     At rest, Rim uses {:.1}% of one processor", (effort() - e) / (sys::now() - t) * 100.0);
+    println!("     At rest, Rim uses {:.1}% of one processor", share(t, &e));
 
     let was = volume();
     sys::set_level(Control::Volume, 0.3);
@@ -103,7 +110,7 @@ pub fn go() {
     // The app prints how evenly it drew this one.
     let (t, e) = (sys::now(), effort());
     sway(0.97, 0.5, 0.2, 2.0);
-    println!("     Sliding uses {:.0}%, for {:.2} s", (effort() - e) / (sys::now() - t) * 100.0, sys::now() - t);
+    println!("     Sliding uses {:.0}%, for {:.2} s", share(t, &e), sys::now() - t);
     lift();
     wait(900);
     sys::set_level(Control::Volume, 0.8);
@@ -142,6 +149,13 @@ pub fn go() {
     lift();
     let back = sys::picture_top().unwrap_or(-1.0);
     say("Left edge dims past the end, and back", (0.15..0.7).contains(&dark) && back > 0.98, format!("{dark:.2}, then {back:.2}"));
+
+    if let Some(was) = sys::get_level(Control::Warmth) {
+        let mut set = |v: f32| { sys::set_level(Control::Warmth, v); sys::settle(); wait(300); sys::get_level(Control::Warmth).unwrap_or(-1.0) };
+        let (warm, cool) = (set(0.5), set(0.0));
+        set(was);
+        say("Warmth goes on and off", (warm - 0.5).abs() < 0.05 && cool == 0.0, format!("{was:.2} to {warm:.2} to {cool:.2}"));
+    }
 
     let before = window();
     let end = (0.95, 0.03);

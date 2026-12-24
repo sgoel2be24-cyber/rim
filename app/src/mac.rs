@@ -315,7 +315,7 @@ impl Platform for Mac {
         let kind = msg["kind"].as_str().unwrap_or("hide").to_string();
         self.hud.js("hud", &msg);
         if kind == "hide" { self.hud.leave(); self.hud_kind = kind; return; }
-        self.hud.pose.push.to = msg["push"].as_f64().unwrap_or(0.0) * 14.0;
+        self.hud.pose.push.to = if still() { 0.0 } else { msg["push"].as_f64().unwrap_or(0.0) * 14.0 };
         let place = format!("{kind}{}{}", msg["edge"].as_str().unwrap_or(""), msg["corner"].as_str().unwrap_or(""));
         if place != self.hud_kind {
             if let Some(s) = screen() { place_hud(&mut self.hud, &kind, &msg, s); }
