@@ -102,6 +102,7 @@ impl Surface {
             web.loadHTMLString_baseURL(&NSString::from_str(&page(html)), None);
         }
         let root = NSView::initWithFrame(NSView::alloc(m), rect);
+        root.setWantsLayer(true);
         root.addSubview(&glass);
         root.addSubview(&web);
         win.setContentView(Some(&root));
@@ -119,11 +120,19 @@ impl Surface {
         self.glass.setFrame(glass);
         if glass_class().is_some() { unsafe { let _: () = msg_send![&*self.glass, setCornerRadius: radius]; } }
         else if let Some(l) = self.glass.layer() { unsafe { let _: () = msg_send![&*l, setCornerRadius: radius]; } }
+        // Liquid Glass draws a shadow of its own, which the window would cut off square at the corners.
+        if let Some(l) = self.win.contentView().and_then(|v| v.layer()) {
+            let whole = glass.size.width == frame.size.width && glass.size.height == frame.size.height;
+            unsafe { let _: () = msg_send![&*l, setCornerRadius: if whole { radius } else { 0.0 }]; let _: () = msg_send![&*l, setMasksToBounds: whole]; }
+        }
         self.win.invalidateShadow();
     }
 }
 
-fn page(html: &str) -> String { html.replace("/*SHARED*/", include_str!("../../ui/shared.js")) }
+fn page(html: &str) -> String {
+    let html = html.replace("/*SHARED*/", include_str!("../../ui/shared.js"));
+    if glass_class().is_some() { html.replacen("<html", "<html data-liquid", 1) } else { html }
+}
 
 /// Liquid Glass arrived in macOS 26. Before that, the system blur is the closest thing.
 fn glass_class() -> Option<&'static AnyClass> { AnyClass::get(c"NSGlassEffectView") }
