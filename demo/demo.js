@@ -47,7 +47,6 @@ const ON = {
   action({ id, on }) {
     if (id === 'play') st.playing = !st.playing; if (id === 'next') skip(1); if (id === 'previous') skip(-1);
     if (id === 'dark') { st.light = on; screen.classList.toggle('light', on); for (const f of ['fpanel', 'fhud']) post(f, 'theme', on ? 'light' : 'dark'); }
-    if ((id === 'middle' || id === 'reopen') && st.app === 'browser') { st.tab = (st.tab + 1) % TABS.length; st.scroll = 0; }
     if (id === 'awake') $('awake').hidden = !on;
     if (id === 'screenoff') $('lock').classList.add('on');
     if (id === 'emoji' && st.app === 'notes') { WORDS.splice(st.words, 0, '🏔️'); st.words++; }
@@ -114,21 +113,15 @@ function hint() {
   const c = S.config, e = c.layers[S.layer].edges, names = ['left', 'right', 'top', 'bottom'];
   const lines = [1, 0, 2, 3].filter(i => e[i] !== 'none').map(i => `Drag the ${names[i]} edge<br>for ${LINE[e[i]]}`);
   if (c.fan_corner) lines.push(`Hold the ${{ tl: 'top left', tr: 'top right', bl: 'bottom left', br: 'bottom right' }[c.fan_corner]} corner,<br>then slide to pick`);
-  if (c.taps.some(a => a !== 'none')) lines.splice(1, 0, matchMedia('(pointer: coarse)').matches ? 'Tap the middle twice<br>with four fingers' : 'Hold 4 on the keyboard and click<br>twice, for four fingers');
   $('say').innerHTML = c.on ? lines[turn++ % lines.length] || 'Open Rim in the menu bar<br>to give an edge a job' : 'Rim is paused';
 }
 setInterval(() => { if (!fingers.size) hint(); }, 4200);
 
 // ---- the trackpad
-const fingers = new Map(); let pump = 0, many = 1;
-// A mouse has one finger to give. Holding 3 or 4 lends it the rest.
-addEventListener('keydown', e => { if (e.key === '3' || e.key === '4') many = +e.key; });
-addEventListener('keyup', e => { if (e.key === '3' || e.key === '4') many = 1; }); addEventListener('blur', () => { many = 1; });
-pad.addEventListener('pointerenter', () => window.focus());
+const fingers = new Map(); let pump = 0;
 const at = e => { const r = pad.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, 1 - (e.clientY - r.top) / r.height].map(v => Math.max(0, Math.min(1, v))); };
 function frame() {
   const pts = [...fingers].map(([id, p]) => [id % 1e6, ...p]);
-  for (let i = 1; pts.length === 1 && i < fingers.many;) { const [, x, y] = pts[0]; for (; i < fingers.many; i++) pts.push([2e6 + i, x + i * .07 * (x > .6 ? -1 : 1), y]); }
   call('frame', { pts, ...mods });
   if (open) { post('fpanel', 'touch', pts.map(p => [p[1], p[2]])); post('fpanel', 'levels', S.levels); }
   $('fingers').innerHTML = pts.map(p => `<i style="left:${p[1] * 100}%;top:${(1 - p[2]) * 100}%"></i>`).join('');
@@ -141,7 +134,7 @@ pad.addEventListener('pointerdown', e => {
   if (!wasm) return; e.preventDefault(); try { pad.setPointerCapture(e.pointerId); } catch {}
   if ($('lock').classList.contains('on')) { $('lock').classList.remove('on'); return; }
   mods = { shift: e.shiftKey, alt: e.altKey };
-  const p = at(e), w = S.config.width; fingers.set(e.pointerId, p); fingers.many = many;
+  const p = at(e), w = S.config.width; fingers.set(e.pointerId, p);
   fingers.zone = p[0] < w / 1.6 ? 'left' : p[0] > 1 - w / 1.6 ? 'right' : p[1] > 1 - w ? 'top' : p[1] < w ? 'bottom' : '';
   if (!pump) run();
 });

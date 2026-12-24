@@ -45,10 +45,6 @@ input[type=checkbox]:checked { background: var(--pick) } input[type=checkbox]:ch
 .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px }
 .grid button { display: grid; justify-items: center; align-content: start; gap: 4px; padding: 8px 2px 7px; border-radius: 12px; font-size: 11px; line-height: 1.2; text-align: center } .grid button:hover { background: var(--soft) }
 .grid button[aria-pressed=true] { background: var(--pick); color: var(--onpick) }
-.grid.long { max-height: 262px; overflow-y: auto; scrollbar-width: none; margin-bottom: -4px; -webkit-mask: linear-gradient(#000 calc(100% - 22px), transparent); mask: linear-gradient(#000 calc(100% - 22px), transparent); padding-bottom: 16px } .grid.long::-webkit-scrollbar { display: none }
-.taps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px }
-.taps button { height: 50px; display: grid; place-items: center; align-content: center; gap: 5px; border-radius: 14px; background: var(--soft); box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 rgb(255 255 255 / .12) } .taps button:hover { box-shadow: inset 0 0 0 1px rgb(var(--ink) / .4) } .taps button.sel { box-shadow: inset 0 0 0 2px rgb(var(--ink) / .85) }
-.taps .none svg { color: rgb(var(--ink) / .4) } .taps span { display: flex; align-items: center; gap: 2.5px; height: 10px; font-size: 10px; line-height: 1; color: rgb(var(--ink) / .72) } .taps i { width: 4px; height: 4px; border-radius: 2px; background: currentColor } .taps b { font-weight: 600; margin-left: 2px }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px } .row > span { flex: 1 }
 .chips { display: flex; flex-wrap: wrap; gap: 6px }
 .chip { height: 30px; padding: 0 13px; border-radius: 15px; background: var(--soft); box-shadow: inset 0 0 0 1px var(--line); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .chip:hover { box-shadow: inset 0 0 0 1px rgb(var(--ink) / .4) } .chip.sq { padding: 0 5px }
@@ -72,16 +68,12 @@ const NAME = 'panel';
 const app = document.getElementById('app');
 const EDGES = ['left', 'right', 'top', 'bottom'], CORNERS = ['tl', 'tr', 'bl', 'br'];
 const WHERE = { left: 'Left edge', right: 'Right edge', top: 'Top edge', bottom: 'Bottom edge', tl: 'Top left', tr: 'Top right', bl: 'Bottom left', br: 'Bottom right' };
-// Taps anywhere, in the order the settings keep them: fingers, times.
-const TAPS = [[3, 1], [3, 2], [3, 3], [4, 1], [4, 2]], TIMES = ['', '', ', twice', ', three times'];
-const tapAt = s => /^t\d$/.test(s) ? +s[1] : -1, tapName = i => `${TAPS[i][0] === 3 ? 'Three' : 'Four'} fingers${TIMES[TAPS[i][1]]}`;
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-let S = null, view = 'main', sel = null, layer = 0, menu = false, ask = null, slot = null, naming = false, sizing = 0, copied = '', times = 2, live = null, liveTill = 0, drawn = '', picked = false;
+let S = null, view = 'main', sel = null, layer = 0, menu = false, ask = null, slot = null, naming = false, sizing = 0, copied = '', live = null, liveTill = 0, drawn = '', picked = false;
 
 const cfg = () => S.config;
 const keep = () => send({ op: 'config', config: cfg() });
 const save = () => { keep(); draw(); };
-const corners = () => times === 3 ? cfg().corners3 : cfg().corners;
 const edges = () => (cfg().layers[layer] || cfg().layers[0]).edges;
 const timerText = s => s > 60 ? `${Math.ceil(s / 60)} min` : s > 0 ? `${Math.ceil(s)} s` : 'Off';
 
@@ -100,13 +92,10 @@ const spot = [0, 0], dot = [0, 1].map(k => follow(v => {
 function pad() {
   return `<div id="pad">${EDGES.map((e, i) => { const c = edges()[i];
       return `<button class="edge ${i < 2 ? 'vert' : 'horz'} ${sel === e ? 'sel' : ''}" data-sel="${e}" aria-label="${WHERE[e]}: ${CONTROLS[c]}"><i></i>${icon(c)}</button>`; }).join('')}
-    ${CORNERS.map((k, i) => { const fan = cfg().fan_corner === k, own = cfg().corners[i] === 'none' ? cfg().corners3[i] : cfg().corners[i], a = split(own)[0], n = fan && a === 'none' ? 'fan' : a;
-      return `<button class="corner ${n} ${sel === k ? 'sel' : ''}" data-sel="${k}" aria-label="${WHERE[k]}: ${esc(actionName(own))}">${icon(n)}</button>`; }).join('')}
+    ${CORNERS.map((k, i) => { const fan = cfg().fan_corner === k, a = split(cfg().corners[i])[0], n = fan && a === 'none' ? 'fan' : a;
+      return `<button class="corner ${n} ${sel === k ? 'sel' : ''}" data-sel="${k}" aria-label="${WHERE[k]}: ${esc(actionName(cfg().corners[i]))}">${icon(n)}</button>`; }).join('')}
     <div id="mid"></div><div id="dot"></div></div>`;
 }
-
-const taps = () => `<div class="taps">${TAPS.map(([n, t], i) => { const a = cfg().taps[i], on = sel === `t${i}`;
-  return `<button class="${a === 'none' ? 'none' : ''} ${on ? 'sel' : ''}" data-sel="t${i}" title="${tapName(i)}: ${esc(actionName(a))}" aria-label="${tapName(i)}: ${esc(actionName(a))}">${icon(split(a)[0])}<span>${'<i></i>'.repeat(n)}${t > 1 ? `<b>×${t}</b>` : ''}</span></button>`; }).join('')}</div>`;
 
 function mid() {
   const el = document.getElementById('mid'); if (!el) return;
@@ -118,8 +107,7 @@ function mid() {
     if (LEVELS.includes(c)) { const v = S.levels[c]; [big, small, word] = v == null ? ['Not here', 'This Mac has none', true] : [Math.round(v * 100), CONTROLS[c], false]; }
     else if (c === 'timer') [big, small] = [timerText(S.timer), CONTROLS[c]];
     else [big, small] = [CONTROLS[c], WHERE[sel]]; }
-  else if (tapAt(sel) >= 0) [big, small] = [actionName(cfg().taps[tapAt(sel)]), tapName(tapAt(sel))];
-  else if (sel) [big, small] = [actionName(corners()[CORNERS.indexOf(sel)]), `${WHERE[sel]}, ${times === 3 ? 'three taps' : 'two taps'}`];
+  else if (sel) { const a = cfg().corners[CORNERS.indexOf(sel)]; [big, small] = [actionName(a), a === 'none' ? WHERE[sel] : 'Double-tap']; }
   else if (S.timer > 0) [big, small] = [timerText(S.timer), 'left to focus'];
   else [big, small] = ['Slide an edge', 'or pick one to change it'];
   if (!el.firstChild) el.innerHTML = '<b></b><span class="dim"></span>';
@@ -128,20 +116,18 @@ function mid() {
   bars.forEach((b, i) => b(share(edges()[i])));
 }
 
-const grid = (all, now) => `<div class="grid ${all === ACTIONS ? 'long' : ''}">${Object.entries(all).map(([k, n]) => `<button data-pick="${k}" aria-pressed="${k === now}">${icon(k)}${n}</button>`).join('')}</div>`;
+const grid = (all, now) => `<div class="grid">${Object.entries(all).map(([k, n]) => `<button data-pick="${k}" aria-pressed="${k === now}">${icon(k)}${n}</button>`).join('')}</div>`;
 const field = (id, hint, go) => `<form class="field" data-form="${id}"><input id="text" placeholder="${hint}" maxlength="60" autocomplete="off" spellcheck="false" aria-label="${hint}"><button class="go">${go}</button></form>`;
 
 function detail() {
   if (ask) return field('ask', ask === 'app' ? 'App name, like Safari' : 'Name of a Shortcut', 'Set');
   if (EDGES.includes(sel)) return grid(CONTROLS, edges()[EDGES.indexOf(sel)]);
-  if (tapAt(sel) >= 0) return (S.lookup && TAPS[tapAt(sel)][0] === 3 ? `<div class="note"><span>Your Mac also looks words up on a three-finger tap.</span><button class="go" data-do="trackpad">Settings</button></div>` : '') + grid(ACTIONS, split(cfg().taps[tapAt(sel)])[0]);
   if (sel) { const fan = cfg().fan_corner === sel;
     const holds = `<label class="row"><span>Hold to open the fan</span><input type="checkbox" id="fan" ${fan ? 'checked' : ''}></label>`;
     const items = !fan ? '' : `<div class="chips">${cfg().fan.map((f, i) => `<button class="chip sq ${slot === i ? 'go' : ''}" data-slot="${i}" title="${esc(actionName(f))}" aria-label="Fan ${i + 1}: ${esc(actionName(f))}">${icon(split(f)[0])}</button>`).join('')}
       ${cfg().fan.length < 6 ? `<button class="chip sq" data-do="addslot" aria-label="Add to the fan">${icon('plus')}</button>` : ''}</div>`;
-    const now = slot === null ? corners()[CORNERS.indexOf(sel)] : cfg().fan[slot];
-    const count = `<div class="row"><span>Taps</span><div class="seg">${[2, 3].map(n => `<button data-times="${n}" aria-pressed="${slot === null && n === times}">${n === 2 ? 'Two' : 'Three'}</button>`).join('')}</div></div>`;
-    return holds + items + count + grid(ACTIONS, split(now)[0]); }
+    const now = slot === null ? cfg().corners[CORNERS.indexOf(sel)] : cfg().fan[slot];
+    return holds + items + grid(ACTIONS, split(now)[0]); }
   if (naming) return field('scene', 'Name this scene', 'Save');
   return `<div class="chips">${cfg().scenes.map((s, i) => `<button class="chip" data-scene="${i}" title="Right-click to remove">${esc(s.name)}</button>`).join('')}
     <button class="chip sq" data-do="name" aria-label="Save the levels you have now as a scene" title="Save the levels you have now">${icon('plus')}</button></div>`;
@@ -174,17 +160,15 @@ function feel() { const c = cfg();
 function draw() {
   if (!S) return;
   if (layer >= cfg().layers.length) layer = 0;
-  const typed = document.getElementById('text')?.value, scrolled = app.querySelector('.long')?.scrollTop;
-  const page = [view, menu, sel, ask, naming, slot !== null].join(), same = page === drawn; app.className = `${page !== drawn ? 'new' : ''} ${picked ? 'picked' : ''}`; drawn = page; picked = false;
+  const typed = document.getElementById('text')?.value;
+  const page = [view, menu, sel, ask, naming, slot !== null].join(); app.className = `${page !== drawn ? 'new' : ''} ${picked ? 'picked' : ''}`; drawn = page; picked = false;
   document.body.classList.toggle('off', !cfg().on);
   app.innerHTML = view === 'feel' ? feel() : `<header><button class="layer" data-do="menu" aria-expanded="${menu}"><span>${esc(cfg().layers[layer].name)}</span>${icon('down')}</button>
       <input type="checkbox" data-key="on" aria-label="Rim is on" ${cfg().on ? 'checked' : ''}></header>
-    ${menu ? layers() : pad() + (!sel || tapAt(sel) >= 0 ? taps() : '') + (S.trusted ? '' : `<div class="note"><span>Windows, shortcuts, tracks and a still pointer need Accessibility access.</span><button class="go" data-do="trust">Allow</button></div>`) + `<div class="in" style="display:grid;gap:14px">${detail()}</div>`}
+    ${menu ? layers() : pad() + (S.trusted ? '' : `<div class="note"><span>Windows, shortcuts, tracks and a still pointer need Accessibility access.</span><button class="go" data-do="trust">Allow</button></div>`) + `<div class="in" style="display:grid;gap:14px">${detail()}</div>`}
     <footer><button class="round" data-do="feel" aria-label="Feel" title="Feel">${icon('sliders')}</button><button class="round" data-do="quit" aria-label="Quit Rim" title="Quit Rim">${icon('power')}</button></footer>`;
   bars.forEach(b => b.redraw()); dot.forEach(d => d.redraw()); mid();
   const t = document.getElementById('text'); if (t) { if (typed) t.value = typed; t.focus(); }
-  const long = app.querySelector('.long'), now = long?.querySelector('[aria-pressed=true]');
-  if (long) long.scrollTop = same ? scrolled : now && now.offsetTop - long.offsetTop > 200 ? now.offsetTop - long.offsetTop - 90 : 0;
   const h = Math.ceil(app.getBoundingClientRect().height);
   if (h !== sizing) { sizing = h; send({ op: 'size', h }); }
 }
@@ -192,14 +176,13 @@ function draw() {
 const DO = {
   menu() { menu = !menu; sel = ask = slot = null; }, main() { view = 'main'; }, feel() { view = 'feel'; menu = false; }, name() { naming = true; },
   check() { send({ op: 'check' }); },
-  trust() { send({ op: 'trust' }); }, trackpad() { send({ op: 'trackpad' }); }, quit() { send({ op: 'quit' }); },
+  trust() { send({ op: 'trust' }); }, quit() { send({ op: 'quit' }); },
   addapp() { cfg().layers.push({ app: S.app.bundle, name: S.app.name, edges: [...cfg().layers[0].edges] }); layer = cfg().layers.length - 1; menu = false; save(); },
   addslot() { cfg().fan.push('screenshot'); slot = cfg().fan.length - 1; save(); },
 };
 function assign(id) {
   if (EDGES.includes(sel)) edges()[EDGES.indexOf(sel)] = id;
-  else if (tapAt(sel) >= 0) cfg().taps[tapAt(sel)] = id;
-  else if (slot === null) corners()[CORNERS.indexOf(sel)] = id;
+  else if (slot === null) cfg().corners[CORNERS.indexOf(sel)] = id;
   else if (id === 'none') { if (cfg().fan.length > 2) cfg().fan.splice(slot, 1); slot = null; }
   else cfg().fan[slot] = id;
   picked = true; save();
@@ -208,8 +191,7 @@ app.addEventListener('click', e => {
   if (dragged) { dragged = false; return; }
   const b = e.target.closest('button'); if (!b) { if (!e.target.closest('label, form, .menu') && sel) { sel = ask = slot = null; draw(); } return; }
   const d = b.dataset;
-  if (d.sel) { sel = sel === d.sel ? null : d.sel; ask = slot = null; naming = false; times = CORNERS.includes(sel) && cfg().corners[CORNERS.indexOf(sel)] === 'none' && cfg().corners3[CORNERS.indexOf(sel)] !== 'none' ? 3 : 2; draw(); }
-  else if (d.times) { times = +d.times; slot = null; draw(); }
+  if (d.sel) { sel = sel === d.sel ? null : d.sel; ask = slot = null; naming = false; draw(); }
   else if (d.pick) { if (!EDGES.includes(sel) && (d.pick === 'app' || d.pick === 'shortcut')) { ask = d.pick; draw(); } else assign(d.pick); }
   else if (d.slot) { slot = slot === +d.slot ? null : +d.slot; draw(); }
   else if (d.scene) send({ op: 'run', id: `scene:${cfg().scenes[d.scene].name}` });
@@ -245,7 +227,7 @@ app.addEventListener('input', e => { const t = e.target; if (t.type !== 'range')
   cfg()[k] = +t.value; const s = t.parentNode; s.style.setProperty('--p', `${(t.value - t.min) / (t.max - t.min) * 100}%`); s.children[1].textContent = FMT[k](t.value); keep(); });
 addEventListener('keydown', e => { if (e.metaKey && e.key === 'q') return DO.quit(); if (e.key !== 'Escape') return; if (ask || naming || sel || menu || view !== 'main') { ask = slot = sel = null; naming = menu = false; view = 'main'; draw(); } else send({ op: 'close' }); });
 
-rim.state = s => { const same = S && JSON.stringify(s.config) === JSON.stringify(S.config) && s.trusted === S.trusted && s.login === S.login && s.lookup === S.lookup && s.app?.bundle === S.app?.bundle && s.trackpad === S.trackpad;
+rim.state = s => { const same = S && JSON.stringify(s.config) === JSON.stringify(S.config) && s.trusted === S.trusted && s.login === S.login && s.app?.bundle === S.app?.bundle && s.trackpad === S.trackpad;
   S = s; same ? mid() : draw(); };
 rim.copied = ok => { copied = ok ? 'Copied' : 'Could not copy'; draw(); setTimeout(() => { copied = ''; draw(); }, 2500); };
 // All the levels, or just the one that is changing.

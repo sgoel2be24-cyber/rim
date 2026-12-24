@@ -63,21 +63,13 @@ pub struct Controller {
     hud_until: Option<f64>,
     fan_open: bool,
     scene_at: usize,
-    /// Taps still being counted: where, how many, and when the last one ended.
-    count: Option<(Spot, usize, f64)>,
 }
-
-/// Somewhere that can be tapped more than once.
-#[derive(Clone, Copy, PartialEq)]
-enum Spot { Corner(Corner), Fingers(u8) }
-
-const AGAIN: f64 = 0.42; // longest wait for the next tap
 
 impl Controller {
     pub fn new(cfg: Config) -> Self {
         Controller {
             cfg: cfg.sane(), engine: Engine::default(), app: String::new(), slide: None, before: None, window_at: FULL, window_moved: false, fades: vec![],
-            glide: 0.0, last_tick: 0.0, timer_ends: None, status: String::new(), hud_until: None, fan_open: false, scene_at: 0, count: None,
+            glide: 0.0, last_tick: 0.0, timer_ends: None, status: String::new(), hud_until: None, fan_open: false, scene_at: 0,
         }
     }
 
@@ -91,7 +83,7 @@ impl Controller {
     }
 
     /// True while something is animating and `tick` should run at screen rate.
-    pub fn busy(&self) -> bool { !self.fades.is_empty() || self.glide != 0.0 || self.hud_until.is_some() || self.count.is_some() }
+    pub fn busy(&self) -> bool { !self.fades.is_empty() || self.glide != 0.0 || self.hud_until.is_some() }
 
     pub fn frame(&mut self, contacts: &[Contact], t: f64, mods: Mods, p: &mut dyn Platform) {
         if !contacts.is_empty() { self.glide = 0.0; }
@@ -107,39 +99,12 @@ impl Controller {
 
     /// True right after a tap in a corner that has a job: that tap was for Rim, not for whatever is under the pointer.
     pub fn owns_click(&self, t: f64) -> bool {
-        self.cfg.on && self.engine.tapped.is_some_and(|(c, at)| t - at < 0.45 && (self.cfg.corners[c as usize] != "none" || self.cfg.corners3[c as usize] != "none"))
-    }
-
-    /// A quick tap with three or four fingers, anywhere on the trackpad. See [`Taps`](crate::Taps).
-    pub fn fingers(&mut self, n: u8, t: f64, mods: Mods, p: &mut dyn Platform) {
-        if mods.allow(&self.cfg) { self.tapped(Spot::Fingers(n), t, p); } else { self.count = None; }
-    }
-
-    fn job(&self, spot: Spot, times: usize) -> Option<&String> {
-        match (spot, times) {
-            (Spot::Corner(c), 2) => self.cfg.corners.get(c as usize),
-            (Spot::Corner(c), 3) => self.cfg.corners3.get(c as usize),
-            (Spot::Fingers(3), 1..=3) => self.cfg.taps.get(times - 1),
-            (Spot::Fingers(4), 1..=2) => self.cfg.taps.get(times + 2),
-            _ => None,
-        }.filter(|id| *id != "none" && !id.is_empty())
-    }
-
-    /// Waits for another tap only where one more would mean something else. Everything else answers at once.
-    fn tapped(&mut self, spot: Spot, t: f64, p: &mut dyn Platform) {
-        let n = match self.count { Some((s, n, last)) if s == spot && t - last <= AGAIN => n + 1, _ => 1 };
-        self.count = Some((spot, n, t));
-        if !(n + 1..=3).any(|more| self.job(spot, more).is_some()) { self.settle(t, p); }
-    }
-    fn settle(&mut self, t: f64, p: &mut dyn Platform) {
-        let Some((spot, n, _)) = self.count.take() else { return };
-        if let Some(id) = self.job(spot, n).cloned() { self.run(&id, t, p); }
+        self.cfg.on && self.engine.tapped.is_some_and(|(c, at)| t - at < 0.45 && self.cfg.corners[c as usize] != "none")
     }
 
     fn handle(&mut self, e: Event, t: f64, p: &mut dyn Platform) {
         match e {
             Event::SlideStart { edge, control } => {
-                self.count = None;
                 self.fades.retain(|f| f.control != control);
                 let value = match control {
                     Control::Timer => self.timer_left(t) as f32 / 60.0,
@@ -221,9 +186,11 @@ impl Controller {
                     _ => {}
                 }
             }
-            Event::CornerTap(c) => self.tapped(Spot::Corner(c), t, p),
+            Event::CornerTap(c) => {
+                let id = self.cfg.corners[c as usize].clone();
+                self.run(&id, t, p);
+            }
             Event::FanOpen(c) => {
-                self.count = None;
                 self.fan_open = true;
                 if self.cfg.hold_pointer { p.pointer(true); }
                 self.tap(p);
@@ -283,7 +250,6 @@ impl Controller {
                 }
                 None => {
                     let text = p.action(id);
-                    if id == "middle" && text.is_some() { return; } // the click speaks for itself
                     let icon = id.split(':').next().unwrap_or(id).to_string();
                     self.toast(p, t, &icon, text.as_deref().unwrap_or("That didn't work"));
                 }
@@ -326,7 +292,6 @@ impl Controller {
             if self.glide.abs() < 0.05 { self.glide = 0.0; }
         }
         self.last_tick = t;
-        if self.count.is_some_and(|(_, _, last)| t - last > AGAIN) { self.settle(t, p); }
         if self.hud_until.is_some_and(|u| t >= u) && !self.sliding() {
             self.hud_until = None;
             p.hud(json!({"kind": "hide"}));

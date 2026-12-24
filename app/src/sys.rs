@@ -1,7 +1,7 @@
 //! Plain C interfaces: trackpad frames, haptics, sound, brightness and synthetic input.
 //! Private frameworks are opened at run time, so a missing one disables a feature instead of the app.
 #![allow(non_upper_case_globals, non_snake_case)]
-use rim_core::{ddc, Contact, Control, Mods, Sides, Taps};
+use rim_core::{ddc, Contact, Control, Mods, Sides};
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{mpsc, Arc, Condvar, Mutex, OnceLock};
@@ -36,7 +36,6 @@ extern "C" {
     fn CGEventSetFlags(e: Ref, flags: u64);
     fn CGEventPost(tap: u32, e: Ref);
     fn CGEventSourceFlagsState(state: i32) -> u64;
-    fn CGEventSourceSecondsSinceLastEventType(state: i32, kind: u32) -> f64;
     fn CGEventTapCreate(tap: u32, place: u32, options: u32, mask: u64, cb: TapFn, info: Ref) -> Ref;
     fn CGEventTapEnable(port: Ref, on: bool);
     fn CGAssociateMouseAndMouseCursorPosition(on: u32) -> i32;
@@ -110,14 +109,7 @@ const _: () = assert!(std::mem::size_of::<Touch>() == 96);
 
 type FrameFn = extern "C" fn(Ref, *const Touch, c_int, f64, c_int) -> c_int;
 
-pub struct Frame {
-    pub contacts: Vec<Contact>,
-    pub time: f64,
-    pub aspect: f32,
-    pub mouse: bool,
-    /// This frame ended a quick tap with three or four fingers.
-    pub fingers: Option<u8>,
-}
+pub struct Frame { pub contacts: Vec<Contact>, pub time: f64, pub aspect: f32, pub mouse: bool }
 
 struct Pad { dev: usize, aspect: f32, actuator: usize, mouse: bool }
 static PADS: Mutex<Vec<Pad>> = Mutex::new(vec![]);
@@ -130,7 +122,6 @@ pub static WATCH: AtomicBool = AtomicBool::new(false);
 /// Magic Mouse support is switched on.
 pub static MOUSE: AtomicBool = AtomicBool::new(false);
 static SIDES: Mutex<Sides> = Mutex::new(Sides::new());
-static TAPS: Mutex<Taps> = Mutex::new(Taps::new());
 /// Frames seen since launch, for the health check.
 pub static FRAMES: AtomicU32 = AtomicU32::new(0);
 static SINK: OnceLock<fn(Frame)> = OnceLock::new();
@@ -146,30 +137,23 @@ extern "C" fn on_frame(dev: Ref, touches: *const Touch, n: c_int, _t: f64, _f: c
     if mouse {
         // The trackpad wins if both are in use.
         if !MOUSE.load(Relaxed) || ACTIVE.load(Relaxed) != 0 { return 0; }
-        if let Some(contacts) = SIDES.lock().ok().and_then(|mut s| s.filter(&contacts)) { send(Frame { contacts, time: now(), aspect, mouse, fingers: None }); }
+        if let Some(contacts) = SIDES.lock().ok().and_then(|mut s| s.filter(&contacts)) { send(Frame { contacts, time: now(), aspect, mouse }); }
         return 0;
     }
-    route(dev, contacts, aspect, now());
-    0
-}
-
-/// What a trackpad saw, and whether the rest of Rim needs to hear about it.
-pub fn route(dev: usize, contacts: Vec<Contact>, aspect: f32, time: f64) {
     let active = ACTIVE.load(Relaxed);
     if active == 0 {
-        if contacts.is_empty() { return; }
+        if contacts.is_empty() { return 0; }
         ACTIVE.store(dev, Relaxed);
         LAST.store(dev, Relaxed);
         // Most touches start mid-pad. Those never leave this thread, so Rim costs nothing while you work.
         let c = contacts[0];
         WANTED.store(c.x < 0.2 || c.x > 0.8 || c.y < 0.2 || c.y > 0.8, Relaxed);
-    } else if active != dev { return; }
+    } else if active != dev { return 0; }
     if contacts.is_empty() { ACTIVE.store(0, Relaxed); }
-    // Counting fingers happens here too, and only a finished tap goes any further.
-    let fingers = TAPS.lock().ok().and_then(|mut k| k.frame(&contacts, time, aspect));
-    if WANTED.load(Relaxed) || WATCH.load(Relaxed) || fingers.is_some() {
-        send(Frame { contacts, time, aspect, mouse: false, fingers });
+    if WANTED.load(Relaxed) || WATCH.load(Relaxed) {
+        send(Frame { contacts, time: now(), aspect, mouse });
     }
+    0
 }
 
 pub fn send(f: Frame) { unsafe { dispatch_async_f(&_dispatch_main_q, Box::into_raw(Box::new(f)) as Ref, deliver) }; }
@@ -287,10 +271,7 @@ pub fn haptic(strength: u8) -> bool {
 
 pub fn mods() -> Mods {
     let f = unsafe { CGEventSourceFlagsState(0) };
-    // Rim presses keys of its own, for undo and the like. Those are not typing.
-    let key = now() - since(10);
-    let typing = now() - key < 0.35 && (key - f64::from_bits(PRESSED.load(Relaxed))).abs() > 0.05;
-    Mods { shift: f & SHIFT != 0, alt: f & ALT != 0, function: f & FN != 0, typing }
+    Mods { shift: f & SHIFT != 0, alt: f & ALT != 0, function: f & FN != 0 }
 }
 
 // ---------------------------------------------------------------- sound
@@ -633,10 +614,7 @@ const CMD: u64 = 0x10_0000;
 const FN: u64 = 0x80_0000;
 const PAD: u64 = 0x20_0000;
 
-/// When Rim itself last pressed a key.
-static PRESSED: AtomicU64 = AtomicU64::new(0);
 fn press(code: u16, flags: u64, down: bool) {
-    if down { PRESSED.store(now().to_bits(), Relaxed); }
     unsafe {
         let e = CGEventCreateKeyboardEvent(std::ptr::null_mut(), code, down);
         if e.is_null() { return; }
@@ -689,42 +667,8 @@ pub fn step(c: Control, dir: i32) {
         _ => {}
     }
 }
-/// A click of the wheel, where the pointer is: links open in a new tab, tabs close.
-pub fn middle_click() -> bool {
-    let Some(make) = private!("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", "CGEventCreateMouseEvent", extern "C" fn(Ref, u32, Point, u32) -> Ref) else { return false };
-    if !trusted() { return false; }
-    unsafe {
-        let e = CGEventCreate(std::ptr::null_mut());
-        if e.is_null() { return false; }
-        let at = CGEventGetLocation(e);
-        CFRelease(e);
-        for kind in [25, 26] { // down, up
-            let e = make(std::ptr::null_mut(), kind, at, 2);
-            if !e.is_null() { CGEventPost(0, e); CFRelease(e); }
-        }
-    }
-    true
-}
-/// Seconds since the Mac last saw an event of this kind.
-pub fn since(kind: u32) -> f64 { unsafe { CGEventSourceSecondsSinceLastEventType(1, kind) } }
-/// The trackpad was pressed down just now, so the fingers on it were clicking and not tapping.
-pub fn just_clicked() -> bool { since(1).min(since(3)) < 0.3 }
-/// Someone else's key, for the self-test. F13 does nothing.
-pub fn stray_key() { key(105, 0); PRESSED.store(0, Relaxed); }
-
-/// A shortcut everyone knows, by the name of its action. False if Rim may not press keys.
-pub fn shortcut(id: &str) -> bool {
-    if !trusted() { return false; }
-    match id {
-        "copy" => key(key_for('c').unwrap_or(8), CMD),
-        "paste" => key(key_for('v').unwrap_or(9), CMD),
-        "reopen" => key(key_for('t').unwrap_or(17), CMD | SHIFT),
-        "spotlight" => key(49, CMD),
-        "emoji" => key(49, CTRL | CMD),
-        _ => return false,
-    }
-    true
-}
+/// The emoji picker: ⌃⌘Space.
+pub fn emoji() { key(49, CTRL | CMD) }
 /// Let go of anything [`step`] is still holding.
 pub fn release_keys() { if SWITCHING.swap(false, Relaxed) { press(55, 0, false); } }
 

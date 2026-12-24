@@ -1,7 +1,7 @@
 //! The browser demo's bridge: JSON in, JSON out, with a pretend Mac behind it.
 //! Single-threaded by nature, so one global state behind a thread local is enough.
 use rim_core::config::{FULL, SLOTS};
-use rim_core::{Config, Contact, Control, Controller, Mods, Platform, Taps};
+use rim_core::{Config, Contact, Control, Controller, Mods, Platform};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 
@@ -40,7 +40,7 @@ impl Platform for Mac {
             "dark" => if on { "Light" } else { "Dark" }, // the demo's desktop starts dark
             "awake" => if on { "Staying awake" } else { "Can sleep again" },
             "play" => "Play or pause", "next" => "Next", "previous" => "Previous", "lock" => "Locked", "screenshot" => "Screenshot",
-            "screenoff" => "Screen off", "emoji" => "Emoji", "middle" => "Middle click", "copy" => "Copied", "paste" => "Pasted", "reopen" => "Tab reopened", "spotlight" => "Spotlight", "mission" => "Mission Control", "desktop" => "Desktop",
+            "screenoff" => "Screen off", "emoji" => "Emoji", "mission" => "Mission Control", "desktop" => "Desktop",
             _ => id.split_once(':').map_or(id, |p| p.1),
         }.into())
     }
@@ -51,11 +51,10 @@ impl Platform for Mac {
     fn chime(&mut self) { self.out.push(json!({"t": "chime"})); }
 }
 
-struct Demo { taps: Taps, c: Controller, mac: Mac, buf: Vec<u8> }
+struct Demo { c: Controller, mac: Mac, buf: Vec<u8> }
 
 thread_local! {
     static DEMO: RefCell<Demo> = RefCell::new(Demo {
-        taps: Taps::new(),
         c: Controller::new(Config::default()),
         mac: Mac { levels: [0.48, 0.85, 0.35, 0.8, 0.0, 1.0], saved: [0.5; 4], on: vec![], slot: FULL, output: 0, out: vec![] },
         buf: vec![],
@@ -72,15 +71,14 @@ thread_local! {
     DEMO.with_borrow_mut(|d| {
         let m: Value = serde_json::from_slice(&d.buf).unwrap_or(Value::Null);
         let t = m["time"].as_f64().unwrap_or(0.0);
-        let Demo { c, mac, taps, .. } = d;
+        let Demo { c, mac, .. } = d;
         match m["op"].as_str().unwrap_or("") {
             "frame" => {
                 let pts: Vec<Contact> = m["pts"].as_array().into_iter().flatten().map(|p| Contact {
                     id: p[0].as_i64().unwrap_or(0) as i32, x: p[1].as_f64().unwrap_or(0.0) as f32, y: p[2].as_f64().unwrap_or(0.0) as f32,
                 }).collect();
-                let mods = Mods { alt: m["alt"].as_bool().unwrap_or(false), shift: m["shift"].as_bool().unwrap_or(false), function: m["alt"].as_bool().unwrap_or(false), typing: false };
+                let mods = Mods { alt: m["alt"].as_bool().unwrap_or(false), shift: m["shift"].as_bool().unwrap_or(false), function: m["alt"].as_bool().unwrap_or(false) };
                 c.frame(&pts, t, mods, mac);
-                if let Some(n) = taps.frame(&pts, t, 1.6) { c.fingers(n, t, mods, mac); }
             }
             "tick" => c.tick(t, mac),
             "run" => c.run(m["id"].as_str().unwrap_or(""), t, mac),
