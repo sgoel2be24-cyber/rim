@@ -183,8 +183,6 @@ pub fn click(at: Point, right: bool) {
     }
 }
 pub fn escape() { key(53, 0); }
-/// Choose the first thing in an open menu.
-pub fn first_in_menu() { for k in [125, 36] { key(k, 0); std::thread::sleep(Duration::from_millis(200)); } }
 
 extern "C" fn deliver(ctx: Ref) {
     let frame = unsafe { Box::from_raw(ctx as *mut Frame) };

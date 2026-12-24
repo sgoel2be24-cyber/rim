@@ -54,6 +54,7 @@ jobs:
         timeout-minutes: 1
         run: dist/Rim.app/Contents/MacOS/Rim --play shots menu && echo "ok   The menu quits Rim"
       - name: Play gestures and check what the Mac did
+        if: ${{ !cancelled() }}
         timeout-minutes: 3
         run: |
           pic=$(ls /System/Library/Desktop\ Pictures/*.{heic,jpg,madesktop} /System/Library/CoreServices/DefaultDesktop.heic 2>/dev/null | head -1)

@@ -99,7 +99,7 @@ pub fn go() {
         sys::click(Point { x: icon.x + icon.w / 2.0, y: icon.y + icon.h / 2.0 }, true);
         wait(600);
         picture(&folder, "menu", None);
-        sys::first_in_menu();
+        sys::click(Point { x: icon.x + 30.0, y: icon.y + icon.h + 17.0 }, false);
         wait(3000);
         println!("FAIL The menu quits Rim: still running");
         sys::leave_now(1);
