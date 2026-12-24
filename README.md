@@ -39,6 +39,10 @@ In the panel, open Feel and choose Copy a health check. If the app will not open
 
 It reads each level and writes the same value back, and lists what this Mac allows. Crashes are noted in `~/Library/Logs/Rim.log`.
 
+If the panel looks solid instead of like glass, turn off Reduce transparency in System Settings, Accessibility, Display.
+
+`Rim --play <folder>` runs made-up gestures through the app and saves a picture of each. It moves the front window, changes the volume and flips dark mode, then puts them back. GitHub's Macs run it on every change, on macOS 15 and 26. They have no trackpad, brightness or key light, so those need a real Mac.
+
 ## Build
 
 ```bash
@@ -59,7 +63,7 @@ The first makes `dist/Rim.app`, on a Mac or on Linux (which also needs `cargo in
 | `app/` | The Mac app: `sys.rs` is the C side, `mac.rs` the windows and menu bar |
 | `ui/` | Panel and HUD, used by both the app and the demo |
 | `wasm/`, `demo/` | The same core compiled for the browser, and a drawn Mac around it |
-| `.github/workflows/` | Builds and checks Rim on GitHub's Macs, if you push it there |
+| `.github/workflows/` | Builds Rim on GitHub's Macs, plays gestures through it and takes pictures |
 | `scripts/sdk/` | Linker stubs for building on Linux, written by `scripts/stubs.py` |
 
 Settings live in `~/Library/Application Support/Rim/config.json`.
