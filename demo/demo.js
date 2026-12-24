@@ -38,6 +38,7 @@ const ON = {
     if (control === 'spaces') st.space = Math.max(-1, Math.min(1, st.space + dir));
     if (control === 'track' || control === 'seek') skip(dir);
     if (control === 'history') { st.tab = (st.tab + dir + TABS.length) % TABS.length; st.scroll = 0; }
+    if (control === 'windows') { st.tab = (st.tab + dir + TABS.length) % TABS.length; st.scroll = 0; }
     if (control === 'apps') { const k = Object.keys(APPS); st.app = k[(k.indexOf(st.app) + dir + k.length) % k.length]; st.scroll = 0; }
     window_();
   },
@@ -47,6 +48,8 @@ const ON = {
     if (id === 'play') st.playing = !st.playing; if (id === 'next') skip(1); if (id === 'previous') skip(-1);
     if (id === 'dark') { st.light = on; screen.classList.toggle('light', on); for (const f of ['fpanel', 'fhud']) post(f, 'theme', on ? 'light' : 'dark'); }
     if (id === 'awake') $('awake').hidden = !on;
+    if (id === 'screenoff') $('lock').classList.add('on');
+    if (id === 'emoji' && st.app === 'notes') { WORDS.splice(st.words, 0, '🏔️'); st.words++; }
     if (id === 'lock') $('lock').classList.add('on');
     if (id === 'desktop' || id === 'mission') { screen.classList.add('gone'); setTimeout(() => screen.classList.remove('gone'), 1400); }
     if (id === 'screenshot') { const f = $('flash'); f.classList.remove('on'); f.offsetWidth; f.classList.add('on'); }
@@ -57,8 +60,14 @@ const ON = {
 };
 const skip = d => { st.song = (st.song + d + SONGS.length) % SONGS.length; st.playing = true; };
 
+let placed = '';
+const dress = () => { for (const f of ['fpanel', 'fhud']) post(f, 'accent', S.config?.accent ? '#2f7cf6' : null); };
 function place(m) {
-  const s = hud.style; s.cssText = '';
+  const s = hud.style, side0 = m.edge === 'left' || m.edge === 'right', push = `${(m.push || 0) * 14}px`;
+  s.setProperty('--px', side0 ? '0px' : push); s.setProperty('--py', side0 ? `${-(m.push || 0) * 14}px` : '0px');
+  const key = `${m.kind}${m.edge || ''}${m.corner || ''}`; if (key === placed && hud.classList.contains('on')) return; placed = key;
+  s.cssText = 'transition: none'; [`--ex`, `--ey`].forEach((k, i) => s.setProperty(k, [m.edge === 'left' ? '-22px' : m.edge === 'right' ? '22px' : '0px', side0 || m.kind === 'fan' ? '0px' : m.edge === 'bottom' ? '22px' : '-22px'][i]));
+  hud.classList.remove('on'); hud.offsetWidth; s.transition = '';
   if (m.kind === 'fan') { const [v, h] = m.corner; s.width = s.height = '300px'; s[v === 't' ? 'top' : 'bottom'] = '0'; s[h === 'l' ? 'left' : 'right'] = '0';
     s.borderRadius = { tl: '0 0 300px 0', tr: '0 0 0 300px', bl: '0 300px 0 0', br: '300px 0 0 0' }[m.corner]; return; }
   const e = m.kind === 'level' ? m.edge : '', side = e === 'left' || e === 'right';
@@ -69,7 +78,8 @@ function place(m) {
 
 function paint() {
   const l = S.levels;
-  $('dim').style.opacity = (1 - l.brightness) * .72;
+  $('dim').style.opacity = 1 - (1 - (1 - l.brightness) * .72) * (.2 + .8 * l.dim);
+  $('warm').style.opacity = l.warmth * .5;
   document.documentElement.style.setProperty('--key', l.keylight);
   $('zoom').style.transform = `translateY(${-st.scroll}px) scale(${st.zoom})`;
   $('wall').style.transform = `translateX(${-st.space * 7}%)`;
@@ -96,7 +106,7 @@ function zones() {
   $('zones').innerHTML = Z.map(([n, s], i) => `<div class="z" data-z="${n}" style="${s}">${e[i] === 'none' ? '' : icon(e[i])}</div>`).join('');
   hint();
 }
-const LINE = { volume: 'volume', brightness: 'brightness', keylight: 'the key light', mic: 'the mic level', timer: 'a focus timer', scroll: 'scrolling', tabs: 'tabs', undo: 'undo and redo', zoom: 'zoom', spaces: 'spaces', track: 'tracks', seek: 'seeking', apps: 'switching apps', history: 'back and forward', window: 'moving the window' };
+const LINE = { volume: 'volume', brightness: 'brightness', keylight: 'the key light', mic: 'the mic level', timer: 'a focus timer', scroll: 'scrolling', tabs: 'tabs', undo: 'undo and redo', zoom: 'zoom', spaces: 'spaces', track: 'tracks', seek: 'seeking', apps: 'switching apps', history: 'back and forward', window: 'snapping the window', output: 'speakers and headphones', warmth: 'a warmer screen', dim: 'extra dim', windows: 'the next window' };
 let turn = 0;
 function hint() {
   if (!S.config) return;
@@ -141,10 +151,11 @@ screen.addEventListener('pointerdown', e => { if (open && !e.target.closest('#pa
 addEventListener('message', e => {
   const d = e.data; if (!d?.rim || ![$('fpanel').contentWindow, $('fhud').contentWindow].includes(e.source)) return;
   const m = d.msg;
-  if (m.op === 'ready') { post(d.rim === 'hud' ? 'fhud' : 'fpanel', 'theme', st.light ? 'light' : 'dark'); if (d.rim === 'panel' && wasm) state(); }
+  if (m.op === 'ready') { dress(); post(d.rim === 'hud' ? 'fhud' : 'fpanel', 'theme', st.light ? 'light' : 'dark'); if (d.rim === 'panel' && wasm) state(); }
   if (!wasm) return;
-  if (m.op === 'config') { call('config', { config: m.config }); try { localStorage.rim = JSON.stringify(S.config); } catch {} zones(); return; }
+  if (m.op === 'config') { call('config', { config: m.config }); try { localStorage.rim = JSON.stringify(S.config); } catch {} zones(); dress(); return; }
   if (m.op === 'size') { panel.style.height = `${m.h}px`; panel.style.scale = Math.min(1, Math.max(.62, (screen.clientHeight - 50) / m.h)); return; }
+  if (m.op === 'level') { call('level', { control: m.control, value: m.value }); return; }
   if (m.op === 'run') call('run', { id: m.id });
   if (m.op === 'scene') call('scene', { name: m.name });
   if (m.op === 'quit' || m.op === 'close') return toggle(false);
@@ -158,6 +169,6 @@ WebAssembly.instantiate(Uint8Array.from(atob(ENGINE), c => c.charCodeAt(0))).the
   let cfg = null; try { cfg = JSON.parse(localStorage.rim); } catch {}
   if (!cfg) { cfg = structuredClone(S.config);
     cfg.layers.push({ app: 'demo.browser', name: 'Browser', edges: ['brightness', 'scroll', 'window', 'tabs'] }, { app: 'demo.notes', name: 'Notes', edges: ['zoom', 'volume', 'window', 'undo'] }); }
-  call('config', { config: cfg }); st.app = 'music'; call('app', { app: APPS.music[1] }); window_(); zones(); setInterval(tock, 1000); state();
+  call('config', { config: cfg }); st.app = 'music'; call('app', { app: APPS.music[1] }); window_(); zones(); dress(); setInterval(tock, 1000); state();
 }).catch(e => { $('say').textContent = 'The engine could not start in this browser.'; console.error(e); });
 }

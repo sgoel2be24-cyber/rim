@@ -20,12 +20,18 @@ pub enum Control {
     None,
     // Levels, 0 to 1
     Volume, Brightness, Keylight, Mic,
+    /// Night Shift: 0 is off.
+    Warmth,
+    /// Darker than the screen's own brightness goes. 1 leaves the picture alone.
+    Dim,
     // Focus timer, in minutes
     Timer,
     // Continuous, no level to show
     Scroll,
     // One action per notch of travel
-    Tabs, Undo, Zoom, Spaces, Seek, Apps, History,
+    Tabs, Undo, Zoom, Spaces, Seek, Apps, Windows, History,
+    /// Walks through the speakers and headphones that are connected.
+    Output,
     /// Walks the front window through [`SLOTS`].
     Window,
     // One action per slide
@@ -34,7 +40,7 @@ pub enum Control {
 
 impl Control {
     pub fn is_level(self) -> bool {
-        matches!(self, Control::Volume | Control::Brightness | Control::Keylight | Control::Mic)
+        matches!(self, Control::Volume | Control::Brightness | Control::Keylight | Control::Mic | Control::Warmth | Control::Dim)
     }
     /// Travel per notch, as a share of the whole edge at 1x speed. None means continuous.
     pub fn notch(self) -> Option<f32> {
@@ -45,6 +51,8 @@ impl Control {
             Control::Spaces => Some(0.26),
             Control::Seek => Some(0.06),
             Control::Apps => Some(0.1),
+            Control::Windows => Some(0.16),
+            Control::Output => Some(0.2),
             Control::History => Some(0.24),
             Control::Window => Some(0.1),
             Control::Track => Some(0.16),
@@ -91,6 +99,8 @@ pub struct Scene {
     pub volume: Option<f32>,
     pub brightness: Option<f32>,
     pub keylight: Option<f32>,
+    #[serde(default)]
+    pub warmth: Option<f32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -122,6 +132,8 @@ pub struct Config {
     pub glide: bool,
     /// Slide along the sides of a Magic Mouse too.
     pub mouse: bool,
+    /// Fill the sliders with the Mac's accent colour.
+    pub accent: bool,
 }
 
 impl Default for Config {
@@ -133,8 +145,8 @@ impl Default for Config {
             fan_corner: Some(Corner::Tl),
             fan: ["play", "snapback", "awake", "dark", "lock"].map(String::from).to_vec(),
             scenes: vec![
-                Scene { name: "Day".into(), volume: Some(0.5), brightness: Some(0.9), keylight: Some(0.0) },
-                Scene { name: "Night".into(), volume: Some(0.2), brightness: Some(0.25), keylight: Some(0.3) },
+                Scene { name: "Day".into(), volume: Some(0.5), brightness: Some(0.9), keylight: Some(0.0), warmth: Some(0.0) },
+                Scene { name: "Night".into(), volume: Some(0.2), brightness: Some(0.25), keylight: Some(0.3), warmth: Some(0.6) },
             ],
             haptics: 2,
             speed: 1.5,
@@ -146,6 +158,7 @@ impl Default for Config {
             hud: true,
             glide: true,
             mouse: false,
+            accent: false,
         }
     }
 }
@@ -163,7 +176,7 @@ impl Config {
         self.fan.truncate(6);
         if self.fan.len() < 2 { self.fan = Config::default().fan; }
         for s in &mut self.scenes {
-            for v in [&mut s.volume, &mut s.brightness, &mut s.keylight] {
+            for v in [&mut s.volume, &mut s.brightness, &mut s.keylight, &mut s.warmth] {
                 *v = v.filter(|x| x.is_finite()).map(|x| x.clamp(0.0, 1.0));
             }
         }

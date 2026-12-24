@@ -15,6 +15,10 @@ pub trait Platform {
     fn window_slot(&mut self) -> Option<usize> { None }
     /// Move that window to a slot, or with None back to where the slide found it.
     fn window(&mut self, _slot: Option<usize>) -> bool { false }
+    /// Play sound through the next device along. Returns its name, or None if there is no other.
+    fn output(&mut self, _dir: i32) -> Option<String> { None }
+    /// A better icon for a level right now, such as headphones for the volume.
+    fn icon(&mut self, _c: Control) -> Option<&'static str> { None }
     fn scroll(&mut self, amount: f32);
     /// Actions the controller does not handle itself. Returns text for the HUD, or None on failure.
     fn action(&mut self, id: &str) -> Option<String>;
@@ -31,7 +35,15 @@ const HUD_FOR: f64 = 0.9;
 const SCENE_FOR: f64 = 0.45;
 
 struct Fade { control: Control, from: f32, to: f32, t0: f64 }
-struct Slide { edge: Edge, control: Control, value: f32, mark: i32 }
+struct Slide {
+    edge: Edge,
+    control: Control,
+    value: f32,
+    mark: i32,
+    /// How far the finger has gone on past the end.
+    past: f32,
+    icon: Option<&'static str>,
+}
 
 pub struct Controller {
     pub cfg: Config,
@@ -64,6 +76,11 @@ impl Controller {
     pub fn set_app(&mut self, bundle: &str) { if self.app != bundle { self.app = bundle.into(); } }
     pub fn layer(&self) -> usize { self.cfg.layer_for(&self.app) }
     pub fn sliding(&self) -> bool { self.engine.sliding() }
+    pub fn fading(&self) -> bool { !self.fades.is_empty() }
+    /// What the slide in progress is changing, and to what. Minutes for the timer.
+    pub fn live(&self) -> Option<(Control, f32)> {
+        self.slide.as_ref().filter(|s| s.control.is_level() || s.control == Control::Timer).map(|s| (s.control, s.value))
+    }
 
     /// True while something is animating and `tick` should run at screen rate.
     pub fn busy(&self) -> bool { !self.fades.is_empty() || self.glide != 0.0 || self.hud_until.is_some() }
@@ -102,23 +119,28 @@ impl Controller {
                     _ => 0.0,
                 };
                 if control.is_level() { self.window_moved = false; }
-                self.slide = Some(Slide { edge, control, value, mark: mark(control, value, self.fine()) });
+                let icon = if control.is_level() { p.icon(control) } else { None };
+                self.slide = Some(Slide { edge, control, value, mark: mark(control, value, self.fine()), past: 0.0, icon });
                 if self.cfg.hold_pointer { p.pointer(true); }
                 self.show_slide(p, t);
             }
             Event::Move { delta, .. } => {
                 let fine = self.fine();
                 let Some(s) = &mut self.slide else { return };
-                match s.control {
+                let (scale, top) = match s.control {
                     Control::Scroll => { p.scroll(if s.edge.vertical() { delta } else { -delta }); return; }
-                    Control::Timer => s.value = (s.value + delta * TIMER_MAX * 0.6).clamp(0.0, TIMER_MAX),
-                    c => {
-                        s.value = (s.value + delta).clamp(0.0, 1.0);
-                        p.set(c, s.value);
-                    }
-                }
+                    Control::Timer => (TIMER_MAX * 0.6, TIMER_MAX),
+                    _ => (1.0, 1.0),
+                };
+                let (was, asked) = (s.value, s.value + delta * scale);
+                s.value = asked.clamp(0.0, top);
+                // Turning back lets go of the end at once: the level never waits for the stretch.
+                let over = (asked - s.value) / scale;
+                s.past = if over == 0.0 { 0.0 } else { (s.past + over).clamp(-1.0, 1.0) };
+                if s.value != was && s.control.is_level() { p.set(s.control, s.value); }
                 let m = mark(s.control, s.value, fine);
-                if m != s.mark { s.mark = m; self.tap(p); }
+                if s.value != was && (s.value == 0.0 || s.value == top) { s.mark = m; self.bump(p); }
+                else if m != s.mark { s.mark = m; self.tap(p); }
                 self.show_slide(p, t);
             }
             Event::Step { edge, control, dir } => {
@@ -132,12 +154,23 @@ impl Controller {
                     self.show(p, t, json!({"kind": "window", "slot": to, "x": SLOTS[to].0, "w": SLOTS[to].1}));
                     return;
                 }
+                if control == Control::Output {
+                    match p.output(dir) {
+                        Some(name) => { self.tap(p); self.show(p, t, json!({"kind": "step", "control": control, "dir": dir, "text": name})); }
+                        None => self.toast(p, t, "output", "No other output"),
+                    }
+                    return;
+                }
                 p.step(control, dir);
                 self.tap(p);
                 self.show(p, t, json!({"kind": "step", "edge": edge, "control": control, "dir": dir}));
             }
             Event::SlideEnd { control, velocity, .. } => {
                 if self.cfg.hold_pointer { p.pointer(false); }
+                if self.slide.as_ref().is_some_and(|s| s.past != 0.0) {
+                    if let Some(s) = &mut self.slide { s.past = 0.0; }
+                    self.show_slide(p, t);
+                }
                 let Some(s) = self.slide.take() else { return };
                 p.end(control);
                 match control {
@@ -225,7 +258,7 @@ impl Controller {
     }
 
     fn apply(&mut self, s: &Scene, t: f64, p: &mut dyn Platform) {
-        for (c, v) in [(Control::Volume, s.volume), (Control::Brightness, s.brightness), (Control::Keylight, s.keylight)] {
+        for (c, v) in [(Control::Volume, s.volume), (Control::Brightness, s.brightness), (Control::Keylight, s.keylight), (Control::Warmth, s.warmth)] {
             if let Some(v) = v { self.fade(c, v, t, p); }
         }
         self.toast(p, t, "scene", &s.name);
@@ -235,7 +268,7 @@ impl Controller {
     pub fn save_scene(&mut self, name: &str, p: &mut dyn Platform) {
         let name = name.trim();
         if name.is_empty() { return; }
-        let s = Scene { name: name.into(), volume: p.get(Control::Volume), brightness: p.get(Control::Brightness), keylight: p.get(Control::Keylight) };
+        let s = Scene { name: name.into(), volume: p.get(Control::Volume), brightness: p.get(Control::Brightness), keylight: p.get(Control::Keylight), warmth: p.get(Control::Warmth) };
         match self.cfg.scenes.iter_mut().find(|x| x.name == name) { Some(x) => *x = s, None => self.cfg.scenes.push(s) }
     }
 
@@ -281,6 +314,8 @@ impl Controller {
     }
 
     fn fine(&self) -> bool { self.cfg.precise }
+    /// The end of the travel, a little firmer than a tick.
+    fn bump(&self, p: &mut dyn Platform) { if self.cfg.haptics > 0 { p.haptic((self.cfg.haptics + 1).min(3)); } }
     fn tap(&self, p: &mut dyn Platform) { if self.cfg.haptics > 0 { p.haptic(self.cfg.haptics); } }
 
     fn edge_of(&self, c: Control) -> Edge {
@@ -290,9 +325,10 @@ impl Controller {
 
     fn show_slide(&mut self, p: &mut dyn Platform, t: f64) {
         let Some(s) = &self.slide else { return };
+        let push = s.past / (s.past.abs() + 0.2);
         let msg = match s.control {
-            Control::Timer => json!({"kind": "level", "edge": s.edge, "control": s.control, "value": s.value / TIMER_MAX, "minutes": s.value.round()}),
-            c if c.is_level() => json!({"kind": "level", "edge": s.edge, "control": c, "value": s.value}),
+            Control::Timer => json!({"kind": "level", "edge": s.edge, "control": s.control, "value": s.value / TIMER_MAX, "push": push, "minutes": s.value.round()}),
+            c if c.is_level() => json!({"kind": "level", "edge": s.edge, "control": c, "value": s.value, "push": push, "icon": s.icon}),
             _ => return,
         };
         self.show(p, t, msg);
@@ -316,7 +352,7 @@ impl Controller {
 }
 
 fn icon(c: Control) -> &'static str {
-    match c { Control::Volume => "volume", Control::Brightness => "brightness", Control::Keylight => "keylight", Control::Mic => "mic", _ => "none" }
+    match c { Control::Volume => "volume", Control::Brightness => "brightness", Control::Keylight => "keylight", Control::Mic => "mic", Control::Warmth => "warmth", Control::Dim => "dim", _ => "none" }
 }
 
 /// Which haptic notch a value sits in.

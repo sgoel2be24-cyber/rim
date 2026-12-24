@@ -8,12 +8,13 @@ use objc2_app_kit::*;
 use objc2_foundation::*;
 use objc2_web_kit::*;
 use rim_core::config::{slot_of, SLOTS};
-use rim_core::{Config, Control, Controller, Platform};
+use rim_core::{Config, Control, Controller, Platform, Spring};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::process::{Child, Command};
 use std::ptr::NonNull;
+use std::sync::Arc;
 
 const PANEL_W: f64 = 320.0;
 const RADIUS: f64 = 28.0;
@@ -22,7 +23,10 @@ const FAN: f64 = 300.0;
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
     static KEYS: RefCell<Option<Option<(Retained<AnyObject>, u64)>>> = const { RefCell::new(None) };
+    static WARM: RefCell<Option<Option<Retained<AnyObject>>>> = const { RefCell::new(None) };
     static FAST: Cell<bool> = const { Cell::new(false) };
+    static PLAYING: Cell<bool> = const { Cell::new(false) };
+    static FULL_RATE: Cell<bool> = const { Cell::new(false) };
 }
 
 fn mtm() -> MainThreadMarker { MainThreadMarker::new().expect("main thread") }
@@ -73,8 +77,25 @@ define_class!(
     }
 );
 
+/// Where a surface rests, and the springs that carry it there.
+struct Pose {
+    home: NSRect,
+    glass: NSRect,
+    radius: f64,
+    /// Where it comes in from, and which way it gives when a slide runs past the end.
+    enter: (f64, f64),
+    along: (f64, f64),
+    shown: Spring,
+    push: Spring,
+    tall: Spring,
+    /// Take the window off the screen once it has faded.
+    leaves: bool,
+}
+
 /// A borderless window with system glass behind a transparent web view.
-struct Surface { win: Retained<Glass>, glass: Retained<NSView>, web: Retained<WKWebView> }
+struct Surface { win: Retained<Glass>, glass: Retained<NSView>, web: Retained<WKWebView>, pose: Pose }
+
+fn still() -> bool { NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion() }
 
 impl Surface {
     fn new(hub: &Hub, html: &str, size: NSSize, level: isize) -> Self {
@@ -94,11 +115,14 @@ impl Surface {
         let glass = glass_view(m, rect);
         let cfg = unsafe { WKWebViewConfiguration::new(m) };
         unsafe { cfg.userContentController().addScriptMessageHandler_name(ProtocolObject::from_ref(hub), ns_string!("rim")) };
+        FULL_RATE.set(full_rate(&*unsafe { cfg.preferences() }));
         let web = unsafe { WKWebView::initWithFrame_configuration(WKWebView::alloc(m), rect, &cfg) };
         let fill = NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable;
         web.setAutoresizingMask(fill);
         unsafe {
             let _: () = msg_send![&*web, setValue: &*NSNumber::new_bool(false), forKey: ns_string!("drawsBackground")];
+            // An invisible page is put to sleep, and would miss the start of a slide while waking up.
+            if responds(&web, sel!(_setWindowOcclusionDetectionEnabled:)) { let _: () = msg_send![&*web, _setWindowOcclusionDetectionEnabled: false]; }
             web.loadHTMLString_baseURL(&NSString::from_str(&page(html)), None);
         }
         let root = NSView::initWithFrame(NSView::alloc(m), rect);
@@ -106,7 +130,8 @@ impl Surface {
         root.addSubview(&glass);
         root.addSubview(&web);
         win.setContentView(Some(&root));
-        Surface { win, glass, web }
+        let pose = Pose { home: rect, glass: rect, radius: RADIUS, enter: (0.0, 0.0), along: (0.0, 0.0), shown: Spring::new(0.0, 30.0, 0.8), push: Spring::new(0.0, 32.0, 0.55), tall: Spring::new(size.height, 28.0, 0.9), leaves: false };
+        Surface { win, glass, web, pose }
     }
 
     fn js(&self, name: &str, arg: &Value) {
@@ -115,8 +140,70 @@ impl Surface {
         unsafe { self.web.evaluateJavaScript_completionHandler(&s, None) };
     }
 
+    /// Give it a place to be. If it is already on screen somewhere else, it arrives again rather than teleporting.
+    fn place(&mut self, home: NSRect, glass: NSRect, radius: f64, enter: (f64, f64), along: (f64, f64)) {
+        let p = &mut self.pose;
+        let same = p.home == home && p.glass == glass;
+        if !same { p.shown.at = p.shown.at.min(0.3); p.push.jump(0.0); }
+        (p.home, p.glass, p.radius, p.enter, p.along) = (home, glass, radius, enter, along);
+        p.tall.jump(home.size.height);
+        self.put();
+    }
+    fn arrive(&mut self) {
+        let p = &mut self.pose;
+        p.shown.feel(30.0, 0.76);
+        p.shown.to = 1.0;
+        if still() { p.shown.jump(1.0); self.put(); }
+    }
+    fn leave(&mut self) {
+        let p = &mut self.pose;
+        p.shown.feel(24.0, 1.0);
+        p.shown.to = 0.0;
+        p.push.to = 0.0;
+        if still() { p.shown.jump(0.0); self.put(); }
+    }
+    /// Grow or shrink from the top edge.
+    fn grow(&mut self, h: f64) {
+        let p = &mut self.pose;
+        p.home.origin.y += p.home.size.height - h;
+        p.home.size.height = h;
+        p.tall.to = h;
+        if p.shown.to == 0.0 || still() { p.tall.jump(h); }
+        self.put();
+    }
+    fn moving(&self) -> bool { let p = &self.pose; !(p.shown.resting() && p.push.resting() && p.tall.resting()) }
+    fn tick(&mut self, dt: f64) {
+        if !self.moving() { return; }
+        for s in [&mut self.pose.shown, &mut self.pose.push, &mut self.pose.tall] { s.step(dt); }
+        self.put();
+    }
+    /// Draw the springs' positions.
+    fn put(&self) {
+        let p = &self.pose;
+        let (away, h) = (1.0 - p.shown.at, p.tall.at);
+        let mut f = p.home;
+        f.origin.x += p.enter.0 * away + p.along.0 * p.push.at;
+        f.origin.y += p.home.size.height - h + p.enter.1 * away + p.along.1 * p.push.at;
+        f.size.height = h;
+        let mut g = p.glass;
+        if p.radius != FAN { g.size.height = h; }
+        if p.radius == FAN {
+            // The fan opens out of its corner.
+            let r = FAN * (0.72 + 0.28 * p.shown.at);
+            let (cx, cy) = (g.origin.x + FAN, g.origin.y + FAN);
+            g = rect(cx - r, cy - r, r * 2.0, r * 2.0);
+            self.shape(f, g, r);
+        } else if self.win.frame().size != f.size || self.glass.frame().size != g.size {
+            self.shape(f, g, p.radius);
+        } else {
+            self.win.setFrameOrigin(f.origin);
+        }
+        self.win.setAlphaValue((p.shown.at * 1.25).clamp(0.0, 1.0));
+        if p.leaves && p.shown.to == 0.0 && p.shown.resting() { self.win.orderOut(None); }
+    }
+
     fn shape(&self, frame: NSRect, glass: NSRect, radius: f64) {
-        self.win.setFrame_display(frame, true);
+        self.win.setFrame_display(frame, false);
         self.glass.setFrame(glass);
         if glass_class().is_some() { unsafe { let _: () = msg_send![&*self.glass, setCornerRadius: radius]; } }
         else if let Some(l) = self.glass.layer() { unsafe { let _: () = msg_send![&*l, setCornerRadius: radius]; } }
@@ -154,7 +241,7 @@ fn glass_view(m: MainThreadMarker, rect: NSRect) -> Retained<NSView> {
 }
 
 /// Everything the controller asks of the Mac.
-struct Mac { hud: Surface, item: Retained<NSStatusItem>, awake: Option<Child>, scroll_rest: f32, hud_kind: String, moving: Option<(sys::Window, sys::Rect, sys::Rect)> }
+struct Mac { hud: Surface, item: Retained<NSStatusItem>, awake: Option<Child>, scroll_rest: f32, hud_kind: String, moving: Option<(Arc<sys::Window>, sys::Rect, sys::Rect)> }
 
 impl Platform for Mac {
     fn get(&mut self, c: Control) -> Option<f32> { sys::get_level(c) }
@@ -164,20 +251,23 @@ impl Platform for Mac {
     }
     fn end(&mut self, _c: Control) { sys::release_keys() }
     fn window_slot(&mut self) -> Option<usize> {
+        sys::land();
         let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
         let w = sys::Window::front(app.processIdentifier())?;
         let f = w.frame()?;
         let s = screen_of(f)?;
-        self.moving = Some((w, f, s));
+        self.moving = Some((Arc::new(w), f, s));
         Some(slot_of((f.x - s.x) / s.w, f.w / s.w, f.h / s.h))
     }
     fn window(&mut self, slot: Option<usize>) -> bool {
         let Some((w, was, s)) = &self.moving else { return false };
-        w.set_frame(match slot {
+        sys::carry(w, match slot {
             Some(i) => { let (x, share) = SLOTS[i]; sys::Rect { x: s.x + s.w * x, y: s.y, w: s.w * share, h: s.h } }
             None => *was,
-        })
+        }, !still())
     }
+    fn output(&mut self, dir: i32) -> Option<String> { sys::next_output(dir) }
+    fn icon(&mut self, c: Control) -> Option<&'static str> { (c == Control::Volume && sys::on_headphones()).then_some("headphones") }
     fn scroll(&mut self, amount: f32) {
         self.scroll_rest += amount * 5000.0;
         let px = self.scroll_rest.trunc();
@@ -200,6 +290,9 @@ impl Platform for Mac {
                 self.awake = Command::new("/usr/bin/caffeinate").args(["-di", "-w", &std::process::id().to_string()]).spawn().ok();
                 self.awake.is_some().then(|| "Staying awake".into())
             }
+            "output" => Some(sys::next_output(1).unwrap_or("No other output".into())),
+            "screenoff" => spawn("/usr/bin/pmset", &["displaysleepnow"], "Screen off"),
+            "emoji" => { sys::emoji(); Some("Emoji".into()) }
             "screenshot" => open(&["-a", "Screenshot"], "Screenshot"),
             "mission" => open(&["-a", "Mission Control"], "Mission Control"),
             "desktop" => spawn("/System/Applications/Mission Control.app/Contents/MacOS/Mission Control", &["1"], "Desktop"),
@@ -219,12 +312,13 @@ impl Platform for Mac {
     fn hud(&mut self, msg: Value) {
         let kind = msg["kind"].as_str().unwrap_or("hide").to_string();
         self.hud.js("hud", &msg);
-        if kind == "hide" { fade(&self.hud.win, 0.0, 0.25); self.hud_kind = kind; return; }
+        if kind == "hide" { self.hud.leave(); self.hud_kind = kind; return; }
+        self.hud.pose.push.to = msg["push"].as_f64().unwrap_or(0.0) * 14.0;
         let place = format!("{kind}{}{}", msg["edge"].as_str().unwrap_or(""), msg["corner"].as_str().unwrap_or(""));
         if place != self.hud_kind {
-            if let Some(s) = screen() { place_hud(&self.hud, &kind, &msg, s); }
+            if let Some(s) = screen() { place_hud(&mut self.hud, &kind, &msg, s); }
             self.hud_kind = place;
-            fade(&self.hud.win, 1.0, 0.12);
+            self.hud.arrive();
         }
     }
     fn pointer(&mut self, held: bool) { sys::hold_pointer(held) }
@@ -283,6 +377,58 @@ pub fn keylight(set: Option<f32>) -> Option<f32> {
         }
     })
 }
+/// Read Night Shift, or set it. 0 is off. None if this Mac cannot do it.
+pub fn warmth(set: Option<f32>) -> Option<f32> {
+    WARM.with_borrow_mut(|w| {
+        let client = w.get_or_insert_with(|| {
+            sys::load("/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness");
+            let c = AnyClass::get(c"CBBlueLightClient")?;
+            let can: bool = unsafe { msg_send![c, respondsToSelector: sel!(supportsBlueLightReduction)] };
+            if can { let ok: bool = unsafe { msg_send![c, supportsBlueLightReduction] }; if !ok { return None; } }
+            let client: Option<Retained<AnyObject>> = unsafe { msg_send![c, new] };
+            let all = [sel!(setStrength:commit:), sel!(setEnabled:), sel!(getStrength:), sel!(getBlueLightStatus:)];
+            client.filter(|c| all.into_iter().all(|s| responds(c, s)))
+        }).as_ref()?;
+        let on = || {
+            // Two flags first, active and enabled; the schedule after them is of no interest here.
+            let mut status = [0u8; 128];
+            let _: bool = unsafe { msg_send![&**client, getBlueLightStatus: status.as_mut_ptr() as *mut std::ffi::c_void] };
+            status[1] != 0
+        };
+        match set {
+            Some(v) if v < 0.01 => { if on() { let _: bool = unsafe { msg_send![&**client, setEnabled: false] }; } }
+            Some(v) => {
+                let _: bool = unsafe { msg_send![&**client, setStrength: v, commit: true] };
+                if !on() { let _: bool = unsafe { msg_send![&**client, setEnabled: true] }; }
+            }
+            None => {
+                let mut v = 0f32;
+                if on() { let _: bool = unsafe { msg_send![&**client, getStrength: &mut v as *mut f32] }; }
+                return Some(v);
+            }
+        }
+        set
+    })
+}
+
+/// WebKit holds pages to 60 frames a second, which shows on a 120 Hz screen. Returns whether that could be lifted.
+fn full_rate(prefs: &WKPreferences) -> bool {
+    let c = class!(WKPreferences);
+    if !unsafe { msg_send![c, respondsToSelector: sel!(_features)] } || !responds(prefs, sel!(_setEnabled:forFeature:)) { return false; }
+    let all: Option<Retained<NSArray<AnyObject>>> = unsafe { msg_send![c, _features] };
+    let Some(all) = all else { return false };
+    let hit = all.iter().find(|f| { let k: Option<Retained<NSString>> = unsafe { msg_send![&**f, key] }; k.is_some_and(|k| k.to_string() == "PreferPageRenderingUpdatesNear60FPSEnabled") });
+    if let Some(f) = &hit { let _: () = unsafe { msg_send![prefs, _setEnabled: false, forFeature: &**f] }; }
+    hit.is_some()
+}
+
+/// The accent colour from System Settings, as the pages write it.
+fn accent() -> Option<String> {
+    let c = NSColor::controlAccentColor().colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())?;
+    let b = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Some(format!("#{:02x}{:02x}{:02x}", b(c.redComponent()), b(c.greenComponent()), b(c.blueComponent())))
+}
+
 fn responds(o: &AnyObject, s: Sel) -> bool { unsafe { msg_send![o, respondsToSelector: s] } }
 
 /// The screen with the pointer on it.
@@ -305,7 +451,7 @@ fn screen_of(f: sys::Rect) -> Option<sys::Rect> {
 
 fn rect(x: f64, y: f64, w: f64, h: f64) -> NSRect { NSRect::new(NSPoint::new(x, y), NSSize::new(w, h)) }
 
-fn place_hud(hud: &Surface, kind: &str, msg: &Value, s: NSRect) {
+fn place_hud(hud: &mut Surface, kind: &str, msg: &Value, s: NSRect) {
     let (x, y, w, h) = (s.origin.x, s.origin.y, s.size.width, s.size.height);
     let gap = 14.0;
     if kind == "fan" {
@@ -314,7 +460,7 @@ fn place_hud(hud: &Surface, kind: &str, msg: &Value, s: NSRect) {
         // A full disc centred on the screen's corner; the window clips it to a quarter.
         let win = rect(if right { x + w - FAN } else { x }, if top { y + h - FAN } else { y }, FAN, FAN);
         let glass = rect(if right { 0.0 } else { -FAN }, if top { 0.0 } else { -FAN }, FAN * 2.0, FAN * 2.0);
-        return hud.shape(win, glass, FAN);
+        return hud.place(win, glass, FAN, (0.0, 0.0), (0.0, 0.0));
     }
     let edge = if kind == "level" { msg["edge"].as_str().unwrap_or("") } else { "" };
     let (ww, hh) = match edge { "left" | "right" => (56.0, 232.0), "top" | "bottom" => (300.0, 56.0), _ => (240.0, 56.0) };
@@ -325,19 +471,13 @@ fn place_hud(hud: &Surface, kind: &str, msg: &Value, s: NSRect) {
         "bottom" => rect(cx, y + gap, ww, hh),
         _ => rect(cx, y + h - hh - gap, ww, hh),
     };
-    hud.shape(r, rect(0.0, 0.0, ww, hh), 28.0);
-}
-
-fn fade(win: &Glass, to: f64, over: f64) {
-    unsafe {
-        let c = class!(NSAnimationContext);
-        let _: () = msg_send![c, beginGrouping];
-        let ctx: Retained<AnyObject> = msg_send![c, currentContext];
-        let _: () = msg_send![&*ctx, setDuration: over];
-        let a: Retained<AnyObject> = msg_send![win, animator];
-        let _: () = msg_send![&*a, setAlphaValue: to];
-        let _: () = msg_send![c, endGrouping];
-    }
+    let (enter, along) = match edge {
+        "left" => ((-22.0, 0.0), (0.0, 1.0)),
+        "right" => ((22.0, 0.0), (0.0, 1.0)),
+        "bottom" => ((0.0, -22.0), (1.0, 0.0)),
+        _ => ((0.0, 22.0), (1.0, 0.0)),
+    };
+    hud.place(r, rect(0.0, 0.0, ww, hh), RADIUS, enter, along);
 }
 
 struct App {
@@ -355,6 +495,10 @@ struct App {
     beat: u32,
     welcome: bool,
     last_sent: f64,
+    last_fast: f64,
+    /// The accent colour the pages were last told, and how the last slide was drawn.
+    dressed: Option<Option<String>>,
+    drawn: String,
     front: (String, String),
     _monitor: Option<Retained<AnyObject>>,
 }
@@ -383,7 +527,7 @@ fn login_service() -> Option<Retained<AnyObject>> {
 
 impl App {
     fn on_frame(&mut self, f: sys::Frame) {
-        if self.open && !f.mouse && (f.time - self.last_sent > 0.03 || f.contacts.is_empty()) {
+        if self.open && !f.mouse && (f.time - self.last_sent > 0.012 || f.contacts.is_empty()) {
             self.last_sent = f.time;
             let pts: Vec<[f32; 2]> = f.contacts.iter().map(|c| [c.x, c.y]).collect();
             self.panel.js("touch", &json!(pts));
@@ -399,18 +543,39 @@ impl App {
         self.c.frame(&f.contacts, f.time, sys::mods(), &mut self.mac);
         if f.contacts.is_empty() && self.c.owns_click(f.time) { sys::drop_clicks_until(f.time + 0.3); }
         if !f.contacts.is_empty() { sys::drop_clicks_until(0.0); }
-        if self.open && self.c.sliding() { self.send_levels(); }
+        if let (true, Some((c, v))) = (self.open, self.c.live()) {
+            // Only what is changing, and what it was just set to: asking the Mac for every level takes too long here.
+            self.panel.js("levels", &if c == Control::Timer { json!({"timer": v * 60.0}) } else { json!({serde_json::to_value(c).unwrap().as_str().unwrap(): v}) });
+        }
         self.speed_up();
     }
 
     fn speed_up(&mut self) {
-        if self.c.busy() && !FAST.get() {
+        if self.busy() && !FAST.get() {
             FAST.set(true);
-            timer(&self.hub, 1.0 / 60.0, sel!(fast:));
+            self.last_fast = sys::now();
+            timer(&self.hub, 1.0 / 120.0, sel!(fast:));
         }
     }
 
-    fn fast(&mut self) -> bool { self.c.tick(sys::now(), &mut self.mac); self.c.busy() }
+    fn busy(&self) -> bool { self.c.busy() || self.mac.hud.moving() || self.panel.moving() }
+    fn fast(&mut self) -> bool {
+        let t = sys::now();
+        let dt = t - std::mem::replace(&mut self.last_fast, t);
+        self.c.tick(t, &mut self.mac);
+        self.mac.hud.tick(dt);
+        self.panel.tick(dt);
+        if self.open && self.c.fading() && t - self.last_sent > 0.03 { self.last_sent = t; self.send_levels(); }
+        self.busy()
+    }
+
+    /// Tell both pages which colour to fill sliders with, when it changes.
+    fn dress(&mut self) {
+        let c = self.c.cfg.accent.then(accent).flatten();
+        if self.dressed.as_ref() == Some(&c) { return; }
+        for s in [&self.mac.hud, &self.panel] { s.js("accent", &json!(c)); }
+        self.dressed = Some(c);
+    }
 
     fn slow(&mut self) {
         let t = sys::now();
@@ -422,7 +587,8 @@ impl App {
         self.beat = self.beat.wrapping_add(1);
         if self.beat % 4 == 0 && sys::trackpad_count() != self.devices { self.restart_trackpads(); }
         let n = sys::display_count();
-        if n != self.displays { self.displays = n; sys::look_for_monitor(); }
+        if n != self.displays { self.displays = n; sys::look_for_monitor(); sys::dim_again(); }
+        self.dress();
         // A menu bar app is easy to miss, so the first launch opens the panel by itself.
         if std::mem::take(&mut self.welcome) { self.toggle_panel(); }
         if self.dirty { self.save(); }
@@ -448,6 +614,8 @@ impl App {
     fn shutdown(&mut self) {
         sys::hold_pointer(false);
         sys::release_keys();
+        sys::settle();
+        sys::undim();
         if self.dirty { self.save(); }
         if let Some(mut c) = self.mac.awake.take() { let _ = c.kill(); }
     }
@@ -455,6 +623,8 @@ impl App {
     fn check(&mut self) -> String {
         let mut lines = vec![format!("Rim {}", env!("CARGO_PKG_VERSION"))];
         lines.extend(health(self.devices));
+        lines.push(format!("ok   Full frame rate: {}", if FULL_RATE.get() { "on" } else { "held at 60" }));
+        lines.push(format!("ok   Last slide: {}", if self.drawn.is_empty() { "none yet" } else { &self.drawn }));
         lines.push(format!("{} Panel and HUD pages", if self.pages == [true; 2] { "ok  " } else { "FAIL" }));
         if let Some(c) = last_crash() { lines.push(format!("Last crash:\n{c}")); }
         lines.join("\n")
@@ -462,7 +632,7 @@ impl App {
 
     fn levels(&mut self) -> Value {
         let l = |c| sys::get_level(c);
-        json!({"volume": l(Control::Volume), "brightness": l(Control::Brightness), "keylight": l(Control::Keylight), "mic": l(Control::Mic)})
+        json!({"volume": l(Control::Volume), "brightness": l(Control::Brightness), "keylight": l(Control::Keylight), "mic": l(Control::Mic), "warmth": l(Control::Warmth), "dim": l(Control::Dim)})
     }
     fn send_levels(&mut self) { let l = self.levels(); self.panel.js("levels", &l); }
     fn send_state(&mut self) {
@@ -479,17 +649,31 @@ impl App {
         let t = sys::now();
         let text = |k: &str| m[k].as_str().unwrap_or("").to_string();
         match m["op"].as_str().unwrap_or("") {
-            "ready" => self.pages[(m["from"] == "hud") as usize] = true,
+            "ready" => { self.pages[(m["from"] == "hud") as usize] = true; self.dressed = None; self.dress(); }
+            "drawn" => {
+                self.drawn = format!("{} frames a second, {} ms behind", m["fps"], m["behind"]);
+                if PLAYING.get() { println!("     Slider drawn at {}", self.drawn); }
+                return;
+            }
             "config" => {
                 let Ok(cfg) = serde_json::from_value::<Config>(m["config"].clone()) else { return };
                 self.c.cancel(t, &mut self.mac);
                 self.c.cfg = cfg.sane();
                 sys::MOUSE.store(self.c.cfg.mouse, std::sync::atomic::Ordering::Relaxed);
                 self.dirty = true;
+                self.dress();
                 return; // the panel already shows what it sent
             }
             "run" => { self.c.run(&text("id"), t, &mut self.mac); self.speed_up(); }
             "scene" => { self.c.save_scene(&text("name"), &mut self.mac); self.dirty = true; }
+            // Dragged in the panel itself, with the pointer.
+            "level" => {
+                let Ok(c) = serde_json::from_value::<Control>(m["control"].clone()) else { return };
+                if !c.is_level() { return; }
+                if m["start"] == true { sys::get_level(c); } // picks which screen to change
+                sys::set_level(c, m["value"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) as f32);
+                return;
+            }
             "size" => { self.size_panel(m["h"].as_f64().unwrap_or(400.0)); return; }
             "login" => if let Some(s) = login_service() {
                 let none: *mut *mut AnyObject = std::ptr::null_mut();
@@ -520,9 +704,8 @@ impl App {
     /// Grow downward from the menu bar.
     fn size_panel(&mut self, h: f64) {
         let h = h.clamp(120.0, 900.0);
-        let f = self.panel.win.frame();
-        let top = f.origin.y + f.size.height;
-        self.panel.shape(rect(f.origin.x, top - h, PANEL_W, h), rect(0.0, 0.0, PANEL_W, h), RADIUS);
+        self.panel.grow(h);
+        self.speed_up();
     }
 
     fn toggle_panel(&mut self) {
@@ -532,17 +715,20 @@ impl App {
         let Some(b) = self.mac.item.button(mtm()) else { return };
         let Some(w) = b.window() else { return };
         let at = w.frame();
-        let h = self.panel.win.frame().size.height;
+        let h = self.panel.pose.home.size.height;
         let mut x = at.origin.x + at.size.width / 2.0 - PANEL_W / 2.0;
         if let Some(s) = w.screen() { let v = s.visibleFrame(); x = x.clamp(v.origin.x + 8.0, (v.origin.x + v.size.width - PANEL_W - 8.0).max(v.origin.x + 8.0)); }
-        self.panel.shape(rect(x, at.origin.y - h - 6.0, PANEL_W, h), rect(0.0, 0.0, PANEL_W, h), RADIUS);
+        self.panel.place(rect(x, at.origin.y - h - 6.0, PANEL_W, h), rect(0.0, 0.0, PANEL_W, h), RADIUS, (0.0, 14.0), (0.0, 0.0));
         self.front = front_app();
         self.c.set_app(&self.front.0);
         self.open = true;
         sys::WATCH.store(true, std::sync::atomic::Ordering::Relaxed);
         self.send_state();
         self.panel.js("opened", &json!(self.c.layer()));
+        self.panel.win.setIgnoresMouseEvents(false);
         self.panel.win.makeKeyAndOrderFront(None);
+        self.panel.arrive();
+        self.speed_up();
     }
 
     fn close_panel(&mut self) {
@@ -550,7 +736,10 @@ impl App {
         self.open = false;
         self.closed_at = sys::now();
         sys::WATCH.store(false, std::sync::atomic::Ordering::Relaxed);
-        self.panel.win.orderOut(None);
+        // Out of the way at once, even while it is still fading.
+        self.panel.win.setIgnoresMouseEvents(true);
+        self.panel.leave();
+        self.speed_up();
         if self.dirty { self.save(); }
     }
 }
@@ -564,14 +753,16 @@ fn health(devices: usize) -> Vec<String> {
     say("Touch devices", sys::has_trackpad(), format!("{devices} listed, {:?}", sys::describe_pads()));
     say("Touch frames", sys::FRAMES.load(std::sync::atomic::Ordering::Relaxed) > 0, format!("{} since launch", sys::FRAMES.load(std::sync::atomic::Ordering::Relaxed)));
     say("Haptic tick", sys::haptic(2), String::new());
-    for (name, c) in [("Volume", Control::Volume), ("Mic level", Control::Mic), ("Brightness", Control::Brightness), ("Key light", Control::Keylight)] {
+    for (name, c) in [("Volume", Control::Volume), ("Mic level", Control::Mic), ("Brightness", Control::Brightness), ("Key light", Control::Keylight), ("Warmth", Control::Warmth)] {
         match sys::get_level(c) {
             // Muted reads as zero. Writing that back would lose the level underneath.
             Some(v) if v == 0.0 => say(name, true, "zero or muted, left alone".into()),
-            Some(v) => { sys::set_level(c, v); let back = sys::get_level(c).unwrap_or(-1.0); say(name, (back - v).abs() < 0.02, format!("{v:.3}, {back:.3} after writing it back")); }
+            Some(v) => { sys::set_level(c, v); sys::settle(); let back = sys::get_level(c).unwrap_or(-1.0); say(name, (back - v).abs() < 0.02, format!("{v:.3}, {back:.3} after writing it back")); }
             None => say(name, false, "not found".into()),
         }
     }
+    say("Outputs", true, format!("{:?}{}", sys::output_names(), if sys::on_headphones() { ", on headphones" } else { "" }));
+    say("Extra dim", sys::can_dim(), String::new());
     say("Other monitor", true, match sys::monitor_brightness() { Some(v) => format!("answers, {v:.2}"), None => "none that answers".into() });
     let solid = NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceTransparency();
     say("Glass", true, format!("{}{}", if glass_class().is_some() { "Liquid Glass" } else { "system blur" }, if solid { ", but Reduce transparency is on in System Settings, so it looks solid" } else { "" }));
@@ -647,9 +838,11 @@ pub fn run(play: bool) {
     let hud = Surface::new(&hub, include_str!("../../ui/hud.html"), NSSize::new(240.0, 56.0), 25);
     hud.win.setIgnoresMouseEvents(true);
     hud.win.setAlphaValue(0.0);
+    PLAYING.set(play);
     hud.win.orderFrontRegardless();
-    let panel = Surface::new(&hub, include_str!("../../ui/panel.html"), NSSize::new(PANEL_W, 420.0), 25);
+    let mut panel = Surface::new(&hub, include_str!("../../ui/panel.html"), NSSize::new(PANEL_W, 420.0), 25);
     panel.win.setHasShadow(true);
+    panel.pose.leaves = true;
 
     // A click anywhere else closes the panel.
     let outside = RcBlock::new(|_: NonNull<NSEvent>| { with(|a| a.close_panel()); });
@@ -659,7 +852,7 @@ pub fn run(play: bool) {
     let c = Controller::new(if play { crate::play::config() } else { load_config() });
     sys::MOUSE.store(c.cfg.mouse, std::sync::atomic::Ordering::Relaxed);
     let mac = Mac { hud, item, awake: None, scroll_rest: 0.0, hud_kind: "hide".into(), moving: None };
-    let mut a = App { c, mac, panel, hub: hub.clone(), open: false, closed_at: -1.0, dirty: first, devices: 0, displays: 0, pages: [false; 2], last_touch: 0.0, beat: 0, welcome: first || play, last_sent: 0.0, front: Default::default(), _monitor: monitor };
+    let mut a = App { c, mac, panel, hub: hub.clone(), open: false, closed_at: -1.0, dirty: first, devices: 0, displays: 0, pages: [false; 2], last_touch: 0.0, beat: 0, welcome: first || play, last_sent: 0.0, last_fast: 0.0, dressed: None, drawn: String::new(), front: Default::default(), _monitor: monitor };
     a.devices = sys::start_trackpads(|f| { with(|a| a.on_frame(f)); });
     APP.set(Some(a));
 

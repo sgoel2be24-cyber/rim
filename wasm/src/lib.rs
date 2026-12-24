@@ -5,10 +5,12 @@ use rim_core::{Config, Contact, Control, Controller, Mods, Platform};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 
-struct Mac { levels: [f32; 4], saved: [f32; 4], on: Vec<String>, slot: usize, out: Vec<Value> }
+struct Mac { levels: [f32; 6], saved: [f32; 4], on: Vec<String>, slot: usize, output: usize, out: Vec<Value> }
+
+const OUTPUTS: [&str; 3] = ["Mac speakers", "Headphones", "Living room"];
 
 fn slot(c: Control) -> Option<usize> {
-    match c { Control::Volume => Some(0), Control::Brightness => Some(1), Control::Keylight => Some(2), Control::Mic => Some(3), _ => None }
+    match c { Control::Volume => Some(0), Control::Brightness => Some(1), Control::Keylight => Some(2), Control::Mic => Some(3), Control::Warmth => Some(4), Control::Dim => Some(5), _ => None }
 }
 
 impl Platform for Mac {
@@ -21,6 +23,8 @@ impl Platform for Mac {
         self.out.push(json!({"t": "window", "slot": slot.map(|i| SLOTS[i])}));
         true
     }
+    fn output(&mut self, dir: i32) -> Option<String> { self.output = (self.output as i32 + dir).rem_euclid(3) as usize; Some(OUTPUTS[self.output].into()) }
+    fn icon(&mut self, c: Control) -> Option<&'static str> { (c == Control::Volume && self.output == 1).then_some("headphones") }
     fn scroll(&mut self, amount: f32) { self.out.push(json!({"t": "scroll", "amount": amount})); }
     fn action(&mut self, id: &str) -> Option<String> {
         if let Some(i) = ["mute", "", "", "mic"].iter().position(|x| *x == id) {
@@ -29,13 +33,14 @@ impl Platform for Mac {
             self.levels[i] = if quiet { 0.0 } else { self.saved[i] };
             return Some(match (id, quiet) { ("mute", true) => "Muted", ("mute", _) => "Sound on", (_, true) => "Mic off", _ => "Mic on" }.into());
         }
+        if id == "output" { return self.output(1); }
         let on = match self.on.iter().position(|x| x == id) { Some(i) => { self.on.remove(i); false } None => { self.on.push(id.into()); true } };
         self.out.push(json!({"t": "action", "id": id, "on": on}));
         Some(match id {
             "dark" => if on { "Light" } else { "Dark" }, // the demo's desktop starts dark
             "awake" => if on { "Staying awake" } else { "Can sleep again" },
             "play" => "Play or pause", "next" => "Next", "previous" => "Previous", "lock" => "Locked", "screenshot" => "Screenshot",
-            "mission" => "Mission Control", "desktop" => "Desktop",
+            "screenoff" => "Screen off", "emoji" => "Emoji", "mission" => "Mission Control", "desktop" => "Desktop",
             _ => id.split_once(':').map_or(id, |p| p.1),
         }.into())
     }
@@ -51,7 +56,7 @@ struct Demo { c: Controller, mac: Mac, buf: Vec<u8> }
 thread_local! {
     static DEMO: RefCell<Demo> = RefCell::new(Demo {
         c: Controller::new(Config::default()),
-        mac: Mac { levels: [0.48, 0.85, 0.35, 0.8], saved: [0.5; 4], on: vec![], slot: FULL, out: vec![] },
+        mac: Mac { levels: [0.48, 0.85, 0.35, 0.8, 0.0, 1.0], saved: [0.5; 4], on: vec![], slot: FULL, output: 0, out: vec![] },
         buf: vec![],
     });
 }
@@ -79,11 +84,12 @@ thread_local! {
             "run" => c.run(m["id"].as_str().unwrap_or(""), t, mac),
             "app" => c.set_app(m["app"].as_str().unwrap_or("")),
             "scene" => c.save_scene(m["name"].as_str().unwrap_or(""), mac),
+            "level" => if let Ok(c) = serde_json::from_value::<Control>(m["control"].clone()) { mac.set(c, m["value"].as_f64().unwrap_or(0.0) as f32); },
             "config" => if let Ok(cfg) = serde_json::from_value::<Config>(m["config"].clone()) { c.cancel(t, mac); c.cfg = cfg.sane(); },
             _ => {}
         }
         let l = mac.levels;
-        let r = json!({"events": std::mem::take(&mut mac.out), "levels": {"volume": l[0], "brightness": l[1], "keylight": l[2], "mic": l[3]},
+        let r = json!({"events": std::mem::take(&mut mac.out), "levels": {"volume": l[0], "brightness": l[1], "keylight": l[2], "mic": l[3], "warmth": l[4], "dim": l[5]},
             "config": c.cfg, "layer": c.layer(), "timer": c.timer_left(t), "busy": c.busy()});
         d.buf = serde_json::to_vec(&r).unwrap_or_default();
         d.buf.len()

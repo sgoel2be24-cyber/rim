@@ -2,7 +2,7 @@ use rim_core::{config::*, *};
 use serde_json::Value;
 
 #[derive(Default)]
-struct Fake { vol: f32, bright: f32, no_keys: bool, steps: Vec<(Control, i32)>, scrolled: f32, actions: Vec<String>, taps: usize, hud: Vec<Value>, held: Vec<bool>, status: String, chimes: usize, no_window: bool, slots: Vec<Option<usize>>, ended: Vec<Control> }
+struct Fake { vol: f32, bright: f32, no_keys: bool, steps: Vec<(Control, i32)>, scrolled: f32, actions: Vec<String>, taps: usize, hud: Vec<Value>, held: Vec<bool>, status: String, chimes: usize, no_window: bool, slots: Vec<Option<usize>>, ended: Vec<Control>, outputs: Vec<&'static str>, strong: usize }
 
 impl Platform for Fake {
     fn get(&mut self, c: Control) -> Option<f32> {
@@ -12,7 +12,9 @@ impl Platform for Fake {
     fn step(&mut self, c: Control, d: i32) { self.steps.push((c, d)) }
     fn scroll(&mut self, a: f32) { self.scrolled += a }
     fn action(&mut self, id: &str) -> Option<String> { self.actions.push(id.into()); Some(id.into()) }
-    fn haptic(&mut self, _: u8) { self.taps += 1 }
+    fn haptic(&mut self, s: u8) { self.taps += 1; if s > 2 { self.strong += 1 } }
+    fn output(&mut self, d: i32) -> Option<String> { if self.outputs.is_empty() { return None; } if d > 0 { self.outputs.rotate_left(1) } else { self.outputs.rotate_right(1) } Some(self.outputs[0].into()) }
+    fn icon(&mut self, c: Control) -> Option<&'static str> { (c == Control::Volume).then_some("headphones") }
     fn hud(&mut self, m: Value) { self.hud.push(m) }
     fn pointer(&mut self, h: bool) { self.held.push(h) }
     fn status(&mut self, s: &str) { self.status = s.into() }
@@ -228,4 +230,34 @@ const R: f32 = 0.98;
 #[test] fn older_settings_still_load() {
     let mut v = serde_json::to_value(Config::default()).unwrap(); v.as_object_mut().unwrap().remove("mouse");
     assert_eq!(serde_json::from_value::<Config>(v).unwrap(), Config::default());
+}
+#[test] fn the_ends_stretch_and_let_go_at_once() {
+    let mut r = Rig::new();
+    r.drag((R, 0.3), (R, 0.95));
+    let m = r.p.hud.last().unwrap().clone(); assert_eq!(m["value"], 1.0); assert!(m["push"].as_f64().unwrap() > 0.2, "{m}");
+    assert_eq!(r.p.strong, 1, "one firm bump on arrival, none after");
+    r.touch(&[(R, 0.93)]); assert!(r.p.vol < 1.0); assert_eq!(r.p.hud.last().unwrap()["push"], 0.0);
+    r.drag((R, 0.93), (R, 0.99)); r.lift(); assert_eq!(r.p.hud.last().unwrap()["push"], 0.0, "lifting lets go");
+    assert_eq!(r.p.hud.last().unwrap()["icon"], "headphones");
+}
+#[test] fn outputs_are_named() {
+    let mut r = Rig::with(|c| c.layers[0].edges[3] = Control::Output); r.p.outputs = vec!["Speakers", "Headphones", "Desk"];
+    r.slide((0.2, 0.03), (0.45, 0.03)); assert_eq!(r.p.hud.last().unwrap()["text"], "Headphones");
+    r.p.outputs.clear(); r.slide((0.2, 0.03), (0.45, 0.03)); assert_eq!(r.p.hud.last().unwrap()["text"], "No other output");
+}
+#[test] fn live_follows_the_finger() {
+    let mut r = Rig::new(); assert!(r.c.live().is_none());
+    r.drag((R, 0.3), (R, 0.6)); let (c, v) = r.c.live().unwrap(); assert_eq!((c, v), (Control::Volume, r.p.vol));
+    r.lift(); assert!(r.c.live().is_none());
+}
+#[test] fn springs_arrive_and_rest() {
+    let mut s = Spring::new(0.0, 26.0, 1.0); s.to = 1.0; let mut top = 0.0f64; let mut n = 0;
+    while !s.resting() { s.step(1.0 / 120.0); top = top.max(s.at); n += 1; assert!(n < 120); }
+    assert_eq!(s.at, 1.0); assert!(top <= 1.001, "calm springs do not overshoot: {top}");
+    let mut b = Spring::new(0.0, 26.0, 0.6); b.to = 1.0; let mut top = 0.0f64; for _ in 0..60 { b.step(1.0 / 60.0); top = top.max(b.at); } assert!((1.02..1.2).contains(&top), "{top}");
+    let (mut a, mut c) = (Spring::new(0.0, 20.0, 0.8), Spring::new(0.0, 20.0, 0.8)); a.to = 1.0; c.to = 1.0;
+    a.step(0.05); for _ in 0..3 { c.step(0.05 / 3.0); } assert!((a.at - c.at).abs() < 0.01, "a late frame lands in the same place");
+}
+#[test] fn scenes_from_before_warmth_still_load() {
+    let s: Scene = serde_json::from_str(r#"{"name":"Old","volume":0.5,"brightness":null,"keylight":null}"#).unwrap(); assert_eq!(s.warmth, None);
 }

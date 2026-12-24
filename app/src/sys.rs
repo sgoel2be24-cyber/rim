@@ -4,7 +4,7 @@
 use rim_core::{ddc, Contact, Control, Mods, Sides};
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
-use std::sync::{mpsc, Mutex, OnceLock};
+use std::sync::{mpsc, Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 pub type Ref = *mut c_void;
@@ -43,6 +43,8 @@ extern "C" {
     fn CGMainDisplayID() -> u32;
     fn CGGetOnlineDisplayList(max: u32, out: *mut u32, n: *mut u32) -> i32;
     fn CGDisplayIsBuiltin(d: u32) -> u32;
+    fn CGSetDisplayTransferByFormula(d: u32, r0: f32, r1: f32, rg: f32, g0: f32, g1: f32, gg: f32, b0: f32, b1: f32, bg: f32) -> i32;
+    fn CGDisplayRestoreColorSyncSettings();
     fn CGGetDisplaysWithPoint(p: Point, max: u32, out: *mut u32, n: *mut u32) -> i32;
 }
 
@@ -290,6 +292,7 @@ fn set_muted(input: bool, on: bool) -> bool { device(input).is_some_and(|d| writ
 
 /// Mute or unmute. Devices with no mute switch drop to zero and come back. Returns whether it is muted now.
 pub fn toggle_mute(input: bool) -> Option<bool> {
+    settle();
     static SAVED: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
     if let Some(m) = muted(input) { if set_muted(input, !m) { return Some(!m); } }
     let v = get_volume(input)?;
@@ -300,6 +303,37 @@ pub fn toggle_mute(input: bool) -> Option<bool> {
         set_volume(input, if back > 0.0 { back } else { 0.5 });
         Some(false)
     }
+}
+
+/// Everything sound can play through, in the order macOS lists it.
+fn outputs() -> Vec<u32> {
+    let all = Address { selector: cc(b"dev#"), scope: cc(b"glob"), element: 0 };
+    let (mut ids, mut n) = ([0u32; 64], 256u32);
+    if unsafe { AudioObjectGetPropertyData(1, &all, 0, std::ptr::null(), &mut n, ids.as_mut_ptr() as *mut c_void) } != 0 { return vec![]; }
+    let ok = Address { selector: cc(b"dflt"), scope: cc(b"outp"), element: 0 };
+    ids[..(n / 4) as usize].iter().copied().filter(|d| read::<u32>(*d, &ok) == Some(1)).collect()
+}
+fn device_name(d: u32) -> Option<String> {
+    let s = read::<usize>(d, &Address { selector: cc(b"lnam"), scope: cc(b"glob"), element: 0 })?;
+    unsafe { objc2::rc::Retained::from_raw(s as *mut objc2_foundation::NSString) }.map(|s| s.to_string())
+}
+/// Switch sound to the next device along and return its name. None if there is only one.
+pub fn next_output(dir: i32) -> Option<String> {
+    settle();
+    let all = outputs();
+    if all.len() < 2 { return None; }
+    let now = all.iter().position(|d| Some(*d) == device(false)).unwrap_or(0) as i32;
+    let to = all[(now + dir).rem_euclid(all.len() as i32) as usize];
+    write(1, &Address { selector: cc(b"dOut"), scope: cc(b"glob"), element: 0 }, to).then(|| device_name(to)).flatten()
+}
+/// For the health check: every output by name.
+pub fn output_names() -> Vec<String> { outputs().into_iter().filter_map(device_name).collect() }
+/// Bluetooth, or something in the headphone socket.
+pub fn on_headphones() -> bool {
+    let Some(d) = device(false) else { return false };
+    let how = read::<u32>(d, &Address { selector: cc(b"tran"), scope: cc(b"glob"), element: 0 });
+    let port = read::<u32>(d, &Address { selector: cc(b"ssrc"), scope: cc(b"outp"), element: 0 });
+    how == Some(cc(b"blue")) || how == Some(cc(b"blea")) || port == Some(cc(b"hdpn"))
 }
 
 // ---------------------------------------------------------------- light
@@ -436,8 +470,75 @@ fn read_monitor(s: Ref) -> Option<(u16, u16)> {
     })
 }
 
+// Changing a level can take the sound or display system a few milliseconds. Fingers move faster than that,
+// so one thread makes the changes, always with the newest value, and drawing never waits for it.
+static WANT: Mutex<[Option<f32>; 4]> = Mutex::new([None; 4]);
+static WAKE: Condvar = Condvar::new();
+const SLOW: [Control; 4] = [Control::Volume, Control::Mic, Control::Brightness, Control::Warmth];
+
+fn change(c: Control, v: f32) {
+    static ONCE: OnceLock<()> = OnceLock::new();
+    ONCE.get_or_init(|| { std::thread::spawn(|| loop {
+        let (i, v) = {
+            let mut w = WANT.lock().unwrap();
+            loop {
+                if let Some(i) = w.iter().position(|x| x.is_some()) { break (i, w[i].unwrap()); }
+                w = WAKE.wait(w).unwrap();
+            }
+        };
+        objc2::rc::autoreleasepool(|_| match SLOW[i] {
+            Control::Volume => set_volume(false, v),
+            Control::Mic => set_volume(true, v),
+            Control::Brightness => set_brightness(v),
+            _ => { crate::mac::warmth(Some(v)); }
+        });
+        // Only done if nothing newer came in meanwhile.
+        let mut w = WANT.lock().unwrap();
+        if w[i] == Some(v) { w[i] = None; }
+    }); });
+    if let Some(i) = SLOW.iter().position(|s| *s == c) { WANT.lock().unwrap()[i] = Some(v); WAKE.notify_one(); }
+}
+/// Wait until every change asked for has been made.
+pub fn settle() {
+    for _ in 0..200 { if WANT.lock().unwrap().iter().all(|w| w.is_none()) { return; } std::thread::sleep(Duration::from_millis(1)); }
+}
+
+// Extra dim turns the picture itself down, so it works on any screen. macOS undoes it when Rim quits.
+static DIM: AtomicU32 = AtomicU32::new(0x3f80_0000); // 1.0
+fn dim(v: f32) {
+    DIM.store(v.to_bits(), Relaxed);
+    let top = 0.2 + 0.8 * v; // never so dark that you cannot find your way back
+    let (mut ids, mut n) = ([0u32; 16], 0);
+    unsafe {
+        CGGetOnlineDisplayList(16, ids.as_mut_ptr(), &mut n);
+        for d in &ids[..n.min(16) as usize] { CGSetDisplayTransferByFormula(*d, 0.0, top, 1.0, 0.0, top, 1.0, 0.0, top, 1.0); }
+    }
+}
+fn dimmed() -> f32 { f32::from_bits(DIM.load(Relaxed)) }
+/// macOS forgets the dimming when screens sleep or change.
+pub fn dim_again() { if dimmed() < 1.0 { dim(dimmed()); } }
+/// How bright the picture on the main screen really is, 0.2 to 1.
+pub fn picture_top() -> Option<f32> {
+    let f = private!("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", "CGGetDisplayTransferByFormula", extern "C" fn(u32, *mut f32, *mut f32, *mut f32, *mut f32, *mut f32, *mut f32, *mut f32, *mut f32, *mut f32) -> i32)?;
+    let mut v = [0f32; 9];
+    let p = v.as_mut_ptr();
+    let at = |i: usize| unsafe { p.add(i) };
+    (f(unsafe { CGMainDisplayID() }, p, at(1), at(2), at(3), at(4), at(5), at(6), at(7), at(8)) == 0).then_some(v[1])
+}
+/// Whether the screen takes it, leaving it as it was.
+pub fn can_dim() -> bool {
+    let ok = unsafe { CGSetDisplayTransferByFormula(CGMainDisplayID(), 0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0) == 0 };
+    unsafe { CGDisplayRestoreColorSyncSettings() };
+    dim_again();
+    ok
+}
+pub fn undim() { if dimmed() < 1.0 { DIM.store(1f32.to_bits(), Relaxed); unsafe { CGDisplayRestoreColorSyncSettings() }; } }
+
 pub fn get_level(c: Control) -> Option<f32> {
+    if let Some(i) = SLOW.iter().position(|s| *s == c) { if let Some(v) = WANT.lock().unwrap()[i] { return Some(v); } }
     match c {
+        Control::Warmth => crate::mac::warmth(None),
+        Control::Dim => Some(dimmed()),
         Control::Volume => get_volume(false),
         Control::Mic => get_volume(true),
         Control::Brightness => get_brightness(),
@@ -447,11 +548,9 @@ pub fn get_level(c: Control) -> Option<f32> {
 }
 pub fn set_level(c: Control, v: f32) {
     match c {
-        Control::Volume => set_volume(false, v),
-        Control::Mic => set_volume(true, v),
-        Control::Brightness => set_brightness(v),
         Control::Keylight => { crate::mac::keylight(Some(v)); }
-        _ => {}
+        Control::Dim => if v < 1.0 { dim(v) } else { undim() },
+        _ => change(c, v),
     }
 }
 
@@ -525,6 +624,7 @@ pub fn step(c: Control, dir: i32) {
         Control::Zoom if up => key(key_for('+').or_else(|| key_for('=')).unwrap_or(24), CMD),
         Control::Zoom => key(key_for('-').unwrap_or(27), CMD),
         Control::Spaces => key(if up { 124 } else { 123 }, CTRL | FN | PAD),
+        Control::Windows => key(key_for('`').unwrap_or(50), CMD | if up { 0 } else { SHIFT }),
         Control::Seek => key(if up { 124 } else { 123 }, FN | PAD),
         Control::History => key(key_for(if up { ']' } else { '[' }).unwrap_or(if up { 30 } else { 33 }), CMD),
         Control::Apps => {
@@ -535,6 +635,8 @@ pub fn step(c: Control, dir: i32) {
         _ => {}
     }
 }
+/// The emoji picker: ⌃⌘Space.
+pub fn emoji() { key(49, CTRL | CMD) }
 /// Let go of anything [`step`] is still holding.
 pub fn release_keys() { if SWITCHING.swap(false, Relaxed) { press(55, 0, false); } }
 
@@ -641,6 +743,9 @@ pub struct Rect { pub x: f64, pub y: f64, pub w: f64, pub h: f64 }
 
 /// The window a slide is moving. Coordinates run down from the top left of the main screen.
 pub struct Window(Ref);
+// Accessibility calls are messages to the other app, and may come from any thread.
+unsafe impl Send for Window {}
+unsafe impl Sync for Window {}
 impl Drop for Window { fn drop(&mut self) { unsafe { CFRelease(self.0) } } }
 
 const POINT: u32 = 1;
@@ -695,4 +800,47 @@ impl Window {
         self.put("AXSize", SIZE, size);
         moved
     }
+}
+
+static GOAL: Mutex<Option<(Arc<Window>, Rect)>> = Mutex::new(None);
+static BUSY: AtomicBool = AtomicBool::new(false);
+/// Finish any glide now, so a window is never measured halfway.
+pub fn land() {
+    let Some((w, to)) = GOAL.lock().unwrap().take() else { return };
+    for _ in 0..60 { if !BUSY.load(Relaxed) { break; } std::thread::sleep(Duration::from_millis(1)); }
+    w.set_frame(to);
+}
+
+/// Glide a window to a new frame on a thread of its own, so a slow app cannot make Rim stutter.
+/// A newer call takes over from wherever the window has got to. Returns false if the window will not move.
+pub fn carry(w: &Arc<Window>, to: Rect, glide: bool) -> bool {
+    let Some(mut at) = w.frame() else { return false };
+    if !glide { *GOAL.lock().unwrap() = None; return w.set_frame(to); }
+    // The first step is made here, to learn whether the window can be moved at all.
+    let part = |a: Rect, b: Rect, k: f64| Rect { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, w: a.w + (b.w - a.w) * k, h: a.h + (b.h - a.h) * k };
+    at = part(at, to, 0.15);
+    if !w.set_frame(at) { return false; }
+    let mut goal = GOAL.lock().unwrap();
+    *goal = Some((w.clone(), to));
+    if BUSY.swap(true, Relaxed) { return true; }
+    drop(goal);
+    std::thread::spawn(move || {
+        let mut last = Instant::now();
+        loop {
+            std::thread::sleep(Duration::from_millis(14).saturating_sub(last.elapsed()));
+            let dt = last.elapsed().as_secs_f64();
+            last = Instant::now();
+            let mut goal = GOAL.lock().unwrap();
+            let Some((w, to)) = goal.clone() else { BUSY.store(false, Relaxed); return };
+            at = part(at, to, 1.0 - (-dt * 20.0).exp());
+            let far = [at.x - to.x, at.y - to.y, at.w - to.w, at.h - to.h].iter().fold(0.0f64, |m, d| m.max(d.abs()));
+            // Some apps take a while to redraw at each size. For those, arriving beats gliding.
+            let done = far < 1.5 || dt > 0.05;
+            if done { *goal = None; BUSY.store(false, Relaxed); }
+            drop(goal);
+            w.set_frame(if done { to } else { at });
+            if done { return; }
+        }
+    });
+    true
 }

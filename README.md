@@ -2,14 +2,17 @@
 
 The edges of your trackpad, as glass sliders. A Mac menu bar app, inspired by [Brink](https://zerowing.in/brink/), written from scratch.
 
-- **Edges.** Slide along any edge. Each one can be volume, brightness, key light, mic level, a focus timer, tracks, seeking, scrolling, zoom, the window, undo, tabs, back and forward, the app switcher or spaces.
-- **Window.** Slide to walk the front window from the left third, through full, to the right third. Snap back returns it.
+- **Edges.** Slide along any edge. Each one can be volume, sound output, mic level, brightness, extra dim, warmth, key light, a focus timer, tracks, seeking, scrolling, snapping the window, the next window, the app switcher, spaces, tabs, back and forward, undo or zoom.
+- **Sound output.** Slide to step through your speakers and headphones by name.
+- **Warmth and extra dim.** Night Shift as a slider, and a screen darker than its lowest brightness. Extra dim goes when Rim quits.
+- **Snap.** Slide to walk the front window from the left third, through full, to the right third. Snap back returns it.
 - **App layers.** Give an app its own edges. They switch as you switch apps.
 - **Fan.** Hold the top left corner and a glass fan opens. Slide to an action, lift to run it.
 - **Corners.** Double-tap a corner for one action, including opening an app or running a Shortcut.
 - **Snap back.** Undo the last slide. For levels, again to redo it.
-- **Scenes.** Save volume, brightness and key light together. They fade in. Right-click one to remove it.
+- **Scenes.** Save volume, brightness, key light and warmth together. They fade in. Right-click one to remove it.
 - **Focus timer.** Drag the top edge to set minutes. The menu bar counts down.
+- **In the panel.** Drag its bars with the pointer. Under Feel, the sliders can take the Mac's accent colour.
 - **Fine steps.** Hold ⇧⌥ while you slide.
 - **Magic Mouse.** Slide along its two sides, once switched on under Feel.
 
@@ -25,7 +28,7 @@ xattr -dr com.apple.quarantine /Applications/Rim.app
 open /Applications/Rim.app
 ```
 
-Volume, brightness, key light, mic, scenes and the timer work straight away. Windows, shortcuts, tracks, seeking, scrolling and a still pointer need Accessibility access; the panel asks for it. macOS ties that permission to the exact build, so after replacing the app with a new build, remove Rim from the Accessibility list and allow it again.
+Volume, output, brightness, extra dim, warmth, key light, mic, scenes and the timer work straight away. Windows, shortcuts, tracks, seeking, scrolling and a still pointer need Accessibility access; the panel asks for it. macOS ties that permission to the exact build, so after replacing the app with a new build, remove Rim from the Accessibility list and allow it again.
 
 Needs macOS 13 or later. Liquid Glass needs macOS 26; before that Rim uses the system blur.
 
@@ -37,7 +40,7 @@ In the panel, open Feel and choose Copy a health check. If the app will not open
 /Applications/Rim.app/Contents/MacOS/Rim --check
 ```
 
-It reads each level and writes the same value back, and lists what this Mac allows. Crashes are noted in `~/Library/Logs/Rim.log`.
+It reads each level and writes the same value back, and lists what this Mac allows. The one from the panel also says how evenly the last slide was drawn. Crashes are noted in `~/Library/Logs/Rim.log`.
 
 If the panel looks solid instead of like glass, turn off Reduce transparency in System Settings, Accessibility, Display.
 
@@ -70,6 +73,6 @@ Settings live in `~/Library/Application Support/Rim/config.json`.
 
 ## Limits
 
-- It uses private Apple frameworks for trackpad frames, haptics, brightness and key light. That rules out the App Store, and an update to macOS could break them.
+- It uses private Apple frameworks for trackpad frames, haptics, brightness, warmth and key light. That rules out the App Store, and an update to macOS could break them.
 - Brightness on other makers' monitors needs Apple silicon, exactly one such monitor, and a monitor that answers DDC.
 - With tap to click on, single taps in a corner that has an action do not click.

@@ -22,25 +22,25 @@ header, footer { display: flex; align-items: center; justify-content: space-betw
 header h1 { font-size: 15px; font-weight: 600; margin: 0 }
 .layer { display: flex; align-items: center; gap: 2px; font-size: 15px; font-weight: 600; border-radius: 8px } .layer span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 210px }
 .round { width: 30px; height: 30px; border-radius: 15px; display: grid; place-items: center; color: rgb(var(--ink) / .75) } .round:hover { background: var(--soft); color: rgb(var(--ink)) }
-input[type=checkbox] { appearance: none; -webkit-appearance: none; width: 38px; height: 22px; border-radius: 11px; background: rgb(var(--ink) / .18); position: relative; transition: background .18s; flex: none }
+input[type=checkbox] { appearance: none; -webkit-appearance: none; width: 38px; height: 22px; border-radius: 11px; background: rgb(var(--ink) / .18); position: relative; transition: background .2s; flex: none }
 input[type=checkbox]::after { content: ""; position: absolute; inset: 2px auto 2px 2px; width: 18px; border-radius: 9px; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .3); transition: transform .22s cubic-bezier(.3, 1.4, .5, 1) }
 input[type=checkbox]:checked { background: var(--pick) } input[type=checkbox]:checked::after { transform: translateX(16px); background: var(--onpick) }
 
 #pad { position: relative; height: 180px; transition: opacity .2s } .off #pad { opacity: .4 }
 #pad button { position: absolute; overflow: hidden; background: var(--soft); box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 rgb(255 255 255 / .12) }
-#pad .edge i { position: absolute; background: var(--fill); transition: height .12s, width .12s }
-#pad .edge svg { position: absolute; z-index: 1 } #pad .edge.lit svg { color: var(--onfill) }
+#pad .edge i { position: absolute; inset: 0; background: var(--fill); will-change: transform } #pad .vert i { transform: translateY(100%) } #pad .horz i { transform: translateX(-100%) }
+#pad .edge svg { position: absolute; z-index: 1; transition: color .12s } #pad .edge.lit svg { color: var(--onfill) }
 #pad [data-sel="left"], #pad [data-sel="right"] { top: 42px; bottom: 42px; width: 34px; border-radius: 17px } #pad [data-sel="left"] { left: 0 } #pad [data-sel="right"] { right: 0 }
 #pad [data-sel="top"], #pad [data-sel="bottom"] { left: 42px; right: 42px; height: 34px; border-radius: 17px } #pad [data-sel="top"] { top: 0 } #pad [data-sel="bottom"] { bottom: 0 }
-.vert i { inset: auto 0 0; height: var(--p, 0%) } .vert svg { left: 7px; bottom: 7px }
-.horz i { inset: 0 auto 0 0; width: var(--p, 0%) } .horz svg { left: 8px; top: 7px }
+.vert svg { left: 7px; bottom: 7px }
+.horz svg { left: 8px; top: 7px }
 #pad .corner { width: 34px; height: 34px; border-radius: 12px; display: grid; place-items: center } #pad .corner svg { width: 18px; height: 18px }
 #pad .corner.none { color: rgb(var(--ink) / .4) }
 [data-sel=tl] { left: 0; top: 0 } [data-sel=tr] { right: 0; top: 0 } [data-sel=bl] { left: 0; bottom: 0 } [data-sel=br] { right: 0; bottom: 0 }
 #pad button.sel { box-shadow: inset 0 0 0 2px rgb(var(--ink) / .85) }
 #mid { position: absolute; inset: 42px; display: grid; place-content: center; text-align: center; gap: 2px; pointer-events: none }
 #mid b { font-size: 30px; font-weight: 500; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums } #mid b.word { font-size: 17px; font-weight: 600; letter-spacing: 0 }
-#dot { position: absolute; width: 22px; height: 22px; margin: -11px; border-radius: 50%; background: rgb(var(--ink) / .28); box-shadow: 0 0 0 1.5px rgb(var(--ink) / .65); opacity: 0; transition: opacity .25s; pointer-events: none; z-index: 2 } #dot.on { opacity: 1; transition: none }
+#dot { position: absolute; left: 0; top: 0; width: 22px; height: 22px; margin: -11px; border-radius: 50%; background: rgb(var(--ink) / .28); box-shadow: 0 0 0 1.5px rgb(var(--ink) / .65); opacity: 0; transition: opacity .25s; pointer-events: none; z-index: 2; will-change: transform } #dot.on { opacity: 1; transition: none }
 
 .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px }
 .grid button { display: grid; justify-items: center; align-content: start; gap: 4px; padding: 8px 2px 7px; border-radius: 12px; font-size: 11px; line-height: 1.2; text-align: center } .grid button:hover { background: var(--soft) }
@@ -55,7 +55,12 @@ input[type=checkbox]:checked { background: var(--pick) } input[type=checkbox]:ch
 .menu { display: grid; gap: 2px } .menu .row { border-radius: 10px; padding: 0 4px 0 10px; min-height: 34px } .menu .row:hover, .menu .row.on { background: var(--soft) } .menu .row > button:first-child { flex: 1; text-align: left; height: 34px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .note { background: var(--soft); border-radius: 12px; padding: 10px 12px; display: flex; gap: 10px; align-items: center } .note span { flex: 1; font-size: 12px }
 .go { height: 28px; padding: 0 12px; border-radius: 14px; background: var(--pick); color: var(--onpick) }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+button { transition: background .15s, color .15s, box-shadow .15s, transform .2s cubic-bezier(.3, 1.5, .5, 1), opacity .15s } button:active { transform: scale(.95) } #pad button:active { transform: none }
+.layer svg { transition: transform .25s cubic-bezier(.3, 1.4, .5, 1) } .layer[aria-expanded=true] svg { transform: rotate(180deg) }
+/* Only what is new on the page arrives; what was already there stays put. */
+.new .in { animation: in .26s cubic-bezier(.2, .9, .3, 1) both } @keyframes in { from { opacity: 0; transform: translateY(-7px) } }
+.picked .sel svg { animation: pop .34s cubic-bezier(.3, 1.6, .5, 1) } @keyframes pop { from { transform: scale(.5) } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important } }
 </style></head><body><main id="app"></main>
 <script>
 const NAME = 'panel';
@@ -64,14 +69,25 @@ const app = document.getElementById('app');
 const EDGES = ['left', 'right', 'top', 'bottom'], CORNERS = ['tl', 'tr', 'bl', 'br'];
 const WHERE = { left: 'Left edge', right: 'Right edge', top: 'Top edge', bottom: 'Bottom edge', tl: 'Top left', tr: 'Top right', bl: 'Bottom left', br: 'Bottom right' };
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-let S = null, view = 'main', sel = null, layer = 0, menu = false, ask = null, slot = null, naming = false, sizing = 0, copied = '';
+let S = null, view = 'main', sel = null, layer = 0, menu = false, ask = null, slot = null, naming = false, sizing = 0, copied = '', live = null, liveTill = 0, drawn = '', picked = false;
 
 const cfg = () => S.config;
-const save = () => { send({ op: 'config', config: cfg() }); draw(); };
+const keep = () => send({ op: 'config', config: cfg() });
+const save = () => { keep(); draw(); };
 const edges = () => (cfg().layers[layer] || cfg().layers[0]).edges;
 const timerText = s => s > 60 ? `${Math.ceil(s / 60)} min` : s > 0 ? `${Math.ceil(s)} s` : 'Off';
 
 function share(c) { return c === 'timer' ? Math.min(1, S.timer / 5400) : LEVELS.includes(c) ? S.levels[c] ?? 0 : 0; }
+
+// The four bars and the finger all move through the same follower as the slider on screen.
+const bars = EDGES.map((e, i) => follow(at => {
+  const b = app.querySelector(`[data-sel="${e}"]`); if (!b) return;
+  b.firstElementChild.style.transform = i < 2 ? `translateY(${(1 - at) * 100}%)` : `translateX(${(at - 1) * 100}%)`;
+  b.classList.toggle('lit', at > (i < 2 ? .2 : .1));
+}));
+const spot = [0, 0], dot = [0, 1].map(k => follow(v => {
+  spot[k] = v; const d = document.getElementById('dot'); if (d) d.style.transform = `translate(${spot[0] * d.parentNode.clientWidth}px, ${(1 - spot[1]) * d.parentNode.clientHeight}px)`;
+}, 70));
 
 function pad() {
   return `<div id="pad">${EDGES.map((e, i) => { const c = edges()[i];
@@ -86,6 +102,7 @@ function mid() {
   let big = '', small = '', word = true;
   if (!S.trackpad) [big, small] = ['No trackpad', 'Connect one to start'];
   else if (!cfg().on) big = 'Paused';
+  else if (live && performance.now() < liveTill) [big, small, word] = live === 'timer' ? [timerText(S.timer), CONTROLS.timer, true] : [Math.round(S.levels[live] * 100), CONTROLS[live], false];
   else if (EDGES.includes(sel)) { const c = edges()[EDGES.indexOf(sel)];
     if (LEVELS.includes(c)) { const v = S.levels[c]; [big, small, word] = v == null ? ['Not here', 'This Mac has none', true] : [Math.round(v * 100), CONTROLS[c], false]; }
     else if (c === 'timer') [big, small] = [timerText(S.timer), CONTROLS[c]];
@@ -93,10 +110,10 @@ function mid() {
   else if (sel) { const a = cfg().corners[CORNERS.indexOf(sel)]; [big, small] = [actionName(a), a === 'none' ? WHERE[sel] : 'Double-tap']; }
   else if (S.timer > 0) [big, small] = [timerText(S.timer), 'left to focus'];
   else [big, small] = ['Slide an edge', 'or pick one to change it'];
-  el.innerHTML = `<b class="${word ? 'word' : ''}"></b><span class="dim"></span>`;
-  el.children[0].textContent = big; el.children[1].textContent = small;
-  EDGES.forEach((e, i) => { const b = app.querySelector(`[data-sel="${e}"]`), p = share(edges()[i]);
-    b.style.setProperty('--p', `${p * 100}%`); b.classList.toggle('lit', p > (i < 2 ? .22 : .12)); });
+  if (!el.firstChild) el.innerHTML = '<b></b><span class="dim"></span>';
+  el.firstChild.className = word ? 'word' : '';
+  [big, small].forEach((t, i) => { if (el.children[i].textContent !== String(t)) el.children[i].textContent = t; });
+  bars.forEach((b, i) => b(share(edges()[i])));
 }
 
 const grid = (all, now) => `<div class="grid">${Object.entries(all).map(([k, n]) => `<button data-pick="${k}" aria-pressed="${k === now}">${icon(k)}${n}</button>`).join('')}</div>`;
@@ -118,7 +135,7 @@ function detail() {
 
 function layers() {
   const L = cfg().layers, a = S.app, has = L.some(l => l.app && l.app === a?.bundle);
-  return `<div class="menu">${L.map((l, i) => `<div class="row ${i === layer ? 'on' : ''}"><button data-layer="${i}">${esc(l.name)}</button>${i ? `<button class="round" data-drop="${i}" aria-label="Remove ${esc(l.name)}">${icon('x')}</button>` : ''}</div>`).join('')}
+  return `<div class="menu in">${L.map((l, i) => `<div class="row ${i === layer ? 'on' : ''}"><button data-layer="${i}">${esc(l.name)}</button>${i ? `<button class="round" data-drop="${i}" aria-label="Remove ${esc(l.name)}">${icon('x')}</button>` : ''}</div>`).join('')}
     ${a?.bundle && !has ? `<div class="row"><button data-do="addapp">Add edges just for ${esc(a.name)}</button></div>` : ''}</div>`;
 }
 
@@ -134,7 +151,7 @@ function feel() { const c = cfg();
     ${slide('speed', 'Speed', .5, 4, .25, FMT.speed)}${slide('width', 'Edge width', .04, .2, .01, FMT.width)}
     <div class="row"><span>Start area</span>${seg('area', [[1, 'All'], [.75, '¾'], [.5, '½'], [.25, '¼']], near([1, .75, .5, .25], c.area))}</div>
     <div class="row"><span>Only while holding</span>${seg('require', [['', 'Off'], ['fn', 'fn'], ['alt', '⌥']], c.require)}</div>
-    ${sw('precise', 'Always fine steps')}${sw('hold_pointer', 'Keep the pointer still')}${sw('glide', 'Scrolling glides')}${sw('hud', 'Show levels on screen')}${sw('mouse', 'Magic Mouse sides')}
+    ${sw('precise', 'Always fine steps')}${sw('hold_pointer', 'Keep the pointer still')}${sw('glide', 'Scrolling glides')}${sw('hud', 'Show levels on screen')}${sw('accent', 'Use the accent colour')}${sw('mouse', 'Magic Mouse sides')}
     <label class="row"><span>Open at login</span><input type="checkbox" id="login" ${S.login ? 'checked' : ''}></label>
     <span class="dim">Hold ⇧⌥ while you slide for quarter steps.</span>
     ${S.build ? `<button class="chip" data-do="check">${copied || 'Copy a health check'}</button>` : ''}`;
@@ -144,12 +161,13 @@ function draw() {
   if (!S) return;
   if (layer >= cfg().layers.length) layer = 0;
   const typed = document.getElementById('text')?.value;
+  const page = [view, menu, sel, ask, naming, slot !== null].join(); app.className = `${page !== drawn ? 'new' : ''} ${picked ? 'picked' : ''}`; drawn = page; picked = false;
   document.body.classList.toggle('off', !cfg().on);
   app.innerHTML = view === 'feel' ? feel() : `<header><button class="layer" data-do="menu" aria-expanded="${menu}"><span>${esc(cfg().layers[layer].name)}</span>${icon('down')}</button>
       <input type="checkbox" data-key="on" aria-label="Rim is on" ${cfg().on ? 'checked' : ''}></header>
-    ${menu ? layers() : pad() + (S.trusted ? '' : `<div class="note"><span>Windows, shortcuts, tracks and a still pointer need Accessibility access.</span><button class="go" data-do="trust">Allow</button></div>`) + detail()}
+    ${menu ? layers() : pad() + (S.trusted ? '' : `<div class="note"><span>Windows, shortcuts, tracks and a still pointer need Accessibility access.</span><button class="go" data-do="trust">Allow</button></div>`) + `<div class="in" style="display:grid;gap:14px">${detail()}</div>`}
     <footer><button class="round" data-do="feel" aria-label="Feel" title="Feel">${icon('sliders')}</button><button class="round" data-do="quit" aria-label="Quit Rim" title="Quit Rim">${icon('power')}</button></footer>`;
-  mid();
+  bars.forEach(b => b.redraw()); dot.forEach(d => d.redraw()); mid();
   const t = document.getElementById('text'); if (t) { if (typed) t.value = typed; t.focus(); }
   const h = Math.ceil(app.getBoundingClientRect().height);
   if (h !== sizing) { sizing = h; send({ op: 'size', h }); }
@@ -167,9 +185,10 @@ function assign(id) {
   else if (slot === null) cfg().corners[CORNERS.indexOf(sel)] = id;
   else if (id === 'none') { if (cfg().fan.length > 2) cfg().fan.splice(slot, 1); slot = null; }
   else cfg().fan[slot] = id;
-  save();
+  picked = true; save();
 }
 app.addEventListener('click', e => {
+  if (dragged) { dragged = false; return; }
   const b = e.target.closest('button'); if (!b) { if (!e.target.closest('label, form, .menu') && sel) { sel = ask = slot = null; draw(); } return; }
   const d = b.dataset;
   if (d.sel) { sel = sel === d.sel ? null : d.sel; ask = slot = null; naming = false; draw(); }
@@ -178,9 +197,23 @@ app.addEventListener('click', e => {
   else if (d.scene) send({ op: 'run', id: `scene:${cfg().scenes[d.scene].name}` });
   else if (d.layer) { layer = +d.layer; menu = false; draw(); }
   else if (d.drop) { cfg().layers.splice(+d.drop, 1); layer = 0; save(); }
-  else if (d.set) { cfg()[d.set] = JSON.parse(d.v); save(); }
+  else if (d.set) { cfg()[d.set] = JSON.parse(d.v); for (const o of b.parentNode.children) o.setAttribute('aria-pressed', o === b); keep(); }
   else if (d.do) { DO[d.do](); draw(); }
 });
+// The bars in the panel can be dragged too.
+let hold = null, dragged = false;
+app.addEventListener('pointerdown', e => {
+  dragged = false; const b = e.target.closest('.edge'); if (!b || e.button) return;
+  const i = EDGES.indexOf(b.dataset.sel), c = edges()[i]; if (!LEVELS.includes(c) || S.levels[c] == null) return;
+  hold = { i, c, v: S.levels[c], at: i < 2 ? -e.clientY : e.clientX, len: i < 2 ? b.clientHeight : b.clientWidth, go: false }; b.setPointerCapture(e.pointerId);
+});
+app.addEventListener('pointermove', e => {
+  if (!hold) return; const by = (hold.i < 2 ? -e.clientY : e.clientX) - hold.at, start = !hold.go;
+  if (start && Math.abs(by) < 4) return;
+  hold.go = dragged = true; const v = Math.max(0, Math.min(1, hold.v + by / hold.len));
+  send({ op: 'level', control: hold.c, value: v, start }); rim.levels({ [hold.c]: v });
+});
+for (const n of ['pointerup', 'pointercancel']) app.addEventListener(n, () => { hold = null; });
 // Right-click a scene to remove it.
 app.addEventListener('contextmenu', e => { e.preventDefault(); const s = e.target.closest('[data-scene]'); if (s) { cfg().scenes.splice(+s.dataset.scene, 1); save(); } });
 app.addEventListener('submit', e => { e.preventDefault(); const v = document.getElementById('text').value.trim(), was = e.target.dataset.form, k = ask;
@@ -189,16 +222,20 @@ app.addEventListener('submit', e => { e.preventDefault(); const v = document.get
 app.addEventListener('change', e => { const t = e.target;
   if (t.id === 'fan') { cfg().fan_corner = t.checked ? sel : null; slot = null; save(); }
   else if (t.id === 'login') { S.login = t.checked; send({ op: 'login', on: t.checked }); }
-  else if (t.dataset.key && t.type === 'checkbox') { cfg()[t.dataset.key] = t.checked; save(); } });
+  else if (t.dataset.key && t.type === 'checkbox') { cfg()[t.dataset.key] = t.checked; keep(); if (t.dataset.key === 'on') { document.body.classList.toggle('off', !t.checked); mid(); } } });
 app.addEventListener('input', e => { const t = e.target; if (t.type !== 'range') return; const k = t.dataset.key;
-  cfg()[k] = +t.value; const s = t.parentNode; s.style.setProperty('--p', `${(t.value - t.min) / (t.max - t.min) * 100}%`); s.children[1].textContent = FMT[k](t.value); send({ op: 'config', config: cfg() }); });
+  cfg()[k] = +t.value; const s = t.parentNode; s.style.setProperty('--p', `${(t.value - t.min) / (t.max - t.min) * 100}%`); s.children[1].textContent = FMT[k](t.value); keep(); });
 addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (ask || naming || sel || menu || view !== 'main') { ask = slot = sel = null; naming = menu = false; view = 'main'; draw(); } else send({ op: 'close' }); });
 
 rim.state = s => { const same = S && JSON.stringify(s.config) === JSON.stringify(S.config) && s.trusted === S.trusted && s.login === S.login && s.app?.bundle === S.app?.bundle && s.trackpad === S.trackpad;
   S = s; same ? mid() : draw(); };
 rim.copied = ok => { copied = ok ? 'Copied' : 'Could not copy'; draw(); setTimeout(() => { copied = ''; draw(); }, 2500); };
-rim.levels = l => { if (S) { S.levels = l; mid(); } };
+// All the levels, or just the one that is changing.
+rim.levels = l => { if (!S) return;
+  const k = Object.keys(l); Object.assign(S.levels, l); if ('timer' in l) S.timer = l.timer;
+  if (k.length === 1) { live = k[0]; liveTill = performance.now() + 900; setTimeout(() => { if (performance.now() >= liveTill) mid(); }, 950); }
+  mid(); };
 rim.opened = l => { layer = l; view = 'main'; sel = ask = slot = null; menu = naming = false; draw(); };
-rim.touch = pts => { const d = document.getElementById('dot'); if (!d) return; const p = pts[0]; d.classList.toggle('on', !!p); if (p) { d.style.left = `${p[0] * 100}%`; d.style.top = `${(1 - p[1]) * 100}%`; } };
+rim.touch = pts => { const d = document.getElementById('dot'); if (!d) return; const p = pts[0], fresh = !d.classList.contains('on'); d.classList.toggle('on', !!p); if (p) dot.forEach((f, k) => f(p[k], fresh)); };
 send({ op: 'ready', from: NAME });
 </script></body></html>

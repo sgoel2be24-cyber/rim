@@ -1,7 +1,14 @@
 // Shared by the panel and the HUD, in the Mac app and in the browser demo.
 const P = {
   none: '<circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
-  volume: '<path d="M4.5 9.7v4.6h3l4 3.3V6.4l-4 3.3z"/><path d="M15 9.4a3.8 3.8 0 0 1 0 5.2M17.6 6.9a7.3 7.3 0 0 1 0 10.2"/>',
+  volume: '<path d="M4.5 9.7v4.6h3l4 3.3V6.4l-4 3.3z"/><path class="w1" d="M15 9.4a3.8 3.8 0 0 1 0 5.2"/><path class="w2" d="M17.6 6.9a7.3 7.3 0 0 1 0 10.2"/>',
+  headphones: '<path d="M4.8 14.6v-2.4a7.2 7.2 0 0 1 14.4 0v2.4"/><rect x="4" y="13.2" width="4" height="6" rx="1.9"/><rect x="16" y="13.2" width="4" height="6" rx="1.9"/>',
+  output: '<rect x="6.6" y="3.8" width="10.8" height="16.4" rx="3"/><circle cx="12" cy="14.2" r="2.9"/><circle cx="12" cy="7.6" r=".9" fill="currentColor"/>',
+  warmth: '<path d="M4 17.4h16M7.4 14.2a4.6 4.6 0 0 1 9.2 0M12 5v2M5.4 7.8l1.4 1.4M18.6 7.8l-1.4 1.4M8.4 20.4h7.2"/>',
+  dim: '<circle cx="12" cy="12" r="7.2"/><path d="M12 4.8a7.2 7.2 0 0 1 0 14.4z" fill="currentColor"/>',
+  windows: '<rect x="4" y="4.8" width="11.4" height="9.4" rx="2.2"/><path d="M8.6 17.4a2.2 2.2 0 0 0 2 1.8h7.2a2.2 2.2 0 0 0 2.2-2.2v-5a2.2 2.2 0 0 0-1.6-2.1"/>',
+  screenoff: '<rect x="4" y="5" width="16" height="11" rx="2.2"/><path d="M9 19.4h6M9.6 12.9l4.8-4.8"/>',
+  emoji: '<circle cx="12" cy="12" r="7.4"/><path d="M8.8 13.6a3.7 3.7 0 0 0 6.4 0"/><path d="M9.5 9.6v.4M14.5 9.6v.4" stroke-width="2.2"/>',
   mute: '<path d="M4.5 9.7v4.6h3l4 3.3V6.4l-4 3.3z"/><path d="m15.4 9.8 4.4 4.4m0-4.4-4.4 4.4"/>',
   brightness: '<circle cx="12" cy="12" r="3.6"/><path d="M12 4v1.6M12 18.4V20M4 12h1.6M18.4 12H20M6.3 6.3l1.2 1.2M16.5 16.5l1.2 1.2M17.7 6.3l-1.2 1.2M7.5 16.5l-1.2 1.2"/>',
   keylight: '<rect x="4" y="12" width="16" height="6.5" rx="2"/><path d="M7.5 15.2h9M12 5.5v2.6M7.4 7l1.3 2M16.6 7l-1.3 2"/>',
@@ -37,14 +44,37 @@ const P = {
 };
 const icon = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${P[n] || P.none}</svg>`;
 
-const CONTROLS = { none: 'Nothing', volume: 'Volume', brightness: 'Brightness', keylight: 'Key light', mic: 'Mic level', timer: 'Focus timer',
-  track: 'Tracks', seek: 'Seek', scroll: 'Scroll', zoom: 'Zoom', window: 'Window', undo: 'Undo', tabs: 'Tabs', history: 'Back', apps: 'Apps', spaces: 'Spaces' };
-const ACTIONS = { none: 'Nothing', mute: 'Mute', mic: 'Mute mic', play: 'Play, pause', next: 'Next', snapback: 'Snap back',
-  scene: 'Next scene', timer: 'Timer', awake: 'Stay awake', dark: 'Dark mode', lock: 'Lock', screenshot: 'Screenshot', mission: 'Mission Control', desktop: 'Desktop',
+const CONTROLS = { none: 'Nothing', volume: 'Volume', output: 'Output', mic: 'Mic level', brightness: 'Brightness', dim: 'Extra dim', warmth: 'Warmth', keylight: 'Key light',
+  timer: 'Focus timer', track: 'Tracks', seek: 'Seek', scroll: 'Scroll', window: 'Snap', windows: 'Windows', apps: 'Apps', spaces: 'Spaces',
+  tabs: 'Tabs', history: 'Back', undo: 'Undo', zoom: 'Zoom' };
+const ACTIONS = { none: 'Nothing', mute: 'Mute', mic: 'Mute mic', output: 'Next output', play: 'Play, pause', previous: 'Previous', next: 'Next', snapback: 'Snap back',
+  scene: 'Next scene', timer: 'Timer', awake: 'Stay awake', dark: 'Dark mode', screenoff: 'Screen off', lock: 'Lock', screenshot: 'Screenshot', emoji: 'Emoji', mission: 'Mission Control', desktop: 'Desktop',
   app: 'Open app…', shortcut: 'Shortcut…' };
-const LEVELS = ['volume', 'brightness', 'keylight', 'mic'];
+const LEVELS = ['volume', 'brightness', 'keylight', 'mic', 'warmth', 'dim'];
 const actionName = id => { const [k, v] = split(id); return v || ACTIONS[k] || id; };
 const split = id => { const i = id.indexOf(':'); return i < 0 ? [id, ''] : [id.slice(0, i), id.slice(i + 1)]; };
+
+// Follows a moving target once per screen frame. Touches arrive unevenly and out of step with the screen,
+// so this is a spring that also knows how fast the target is moving: even motion, about 20 ms behind the finger.
+function follow(draw, pull = 50) {
+  let at = null, to = 0, speed = 0, going = 0, heard = 0, last = 0, on = false;
+  const tick = t => {
+    const dt = Math.min(.05, Math.max(0, (t - last) / 1000)), n = Math.max(1, Math.ceil(dt * 480)), h = dt / n; last = Math.max(last, t);
+    if (t - heard > 40) going *= Math.exp(-dt / .015); // no news: the finger has stopped
+    for (let i = 0; i < n; i++) { speed += (pull * pull * (to - at) + 2 * pull * (going * .55 - speed)) * h; at += speed * h; }
+    if (Math.abs(to - at) < .0005 && Math.abs(speed) < .02) { at = to; speed = going = 0; }
+    draw(at, to, dt);
+    if (at === to && !speed) on = false; else requestAnimationFrame(tick);
+  };
+  const set = (v, jump) => {
+    const t = performance.now(), gap = Math.max(2, t - heard) / 1000; heard = t;
+    if (at === null || jump) { at = to = v; speed = going = 0; draw(at, to, 0); return; }
+    going += (Math.max(-6, Math.min(6, (v - to) / gap)) - going) * (1 - Math.exp(-gap / .03)); to = v;
+    if (!on && at !== to) { on = true; last = t; requestAnimationFrame(tick); }
+  };
+  set.redraw = () => { if (at !== null) draw(at, to, 0); };
+  return set;
+}
 
 // The app calls rim.<name>(arg) directly. The demo posts the same calls to the frame.
 const send = msg => {
@@ -52,5 +82,9 @@ const send = msg => {
   if (h) h.postMessage(JSON.stringify(msg));
   else if (parent !== window) parent.postMessage({ rim: NAME, msg }, '*');
 };
-window.rim = { theme(t) { document.documentElement.dataset.theme = t; } };
+window.rim = {
+  theme(t) { document.documentElement.dataset.theme = t; },
+  /** The Mac's accent colour, or null for plain ink. */
+  accent(c) { const s = document.documentElement.style; if (c) { s.setProperty('--fill', c); s.setProperty('--on', '#fff'); s.setProperty('--onfill', '#fff'); } else for (const k of ['--fill', '--on', '--onfill']) s.removeProperty(k); },
+};
 addEventListener('message', e => { if (e.source === parent && e.data?.call in rim) rim[e.data.call](e.data.arg); });

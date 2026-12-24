@@ -11,50 +11,74 @@ body { color: rgb(var(--ink)); font: 500 14px/1 -apple-system, "SF Pro Text", In
 svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
 #out { height: 100% }
 .level { position: absolute; inset: 0; border-radius: 28px; overflow: hidden }
-.level i { position: absolute; background: var(--fill); transition: height .09s, width .09s }
-.v i { inset: auto -8px 0; height: var(--p); border-radius: 14px 14px 0 0; transform: rotate(var(--tilt, 0deg)) scale(1.06); transform-origin: 50% 0; transition: height .09s, transform .35s cubic-bezier(.3, 1.8, .5, 1) }
-.h i { inset: 0 auto 0 0; width: var(--p); border-radius: 0 14px 14px 0 }
-.level svg { position: absolute; width: 24px; height: 24px; color: rgb(var(--ink) / .85) }
+/* The bar is a full-size sheet that slides, which the graphics chip does alone: nothing is laid out again.
+   Its own copy of the icon and number slides back the other way, so they change colour exactly where the bar crosses them. */
+.fill, .ink { position: absolute; inset: 0; will-change: transform }
+.fill { overflow: hidden; background: var(--fill); color: var(--on) }
+.v .fill { inset: 0 -14px -30px; transform-origin: 50% 0 } .v .fill .ink { inset: 0 14px 30px; transform-origin: 50% 0 }
+.h .fill { inset: -14px 0 -14px -30px; transform-origin: 100% 50% } .h .fill .ink { inset: 14px 0 14px 30px; transform-origin: 100% 50% }
+.level svg { position: absolute; width: 24px; height: 24px }
 .v svg { left: 16px; bottom: 15px } .h svg { left: 15px; top: 16px }
-.level.lit svg { color: var(--on) }
 .level b { position: absolute; font-weight: 600; font-variant-numeric: tabular-nums }
 .v b { top: 20px; left: 0; right: 0; text-align: center } .h b { right: 20px; top: 21px }
-.level.over b { color: var(--on) }
+.level .w1 { opacity: var(--w1, 1) } .level .w2 { opacity: var(--w2, 1) }
 .toast { height: 100%; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 0 20px; white-space: nowrap }
 .toast span { overflow: hidden; text-overflow: ellipsis; line-height: 1.3 }
 .toast svg { width: 24px; height: 24px; flex: none }
-.toast svg.go { animation: go .28s cubic-bezier(.2, .8, .3, 1) }
+.toast svg { animation: pop .34s cubic-bezier(.3, 1.6, .5, 1) } .toast span { animation: say .24s cubic-bezier(.2, .8, .3, 1) }
+.toast svg.go { animation: go .3s cubic-bezier(.2, 1.2, .4, 1) }
+@keyframes pop { from { transform: scale(.6); opacity: 0 } } @keyframes say { from { transform: translateX(-5px); opacity: 0 } }
 .snap { position: relative; width: 58px; height: 36px; flex: none; border-radius: 9px; box-shadow: inset 0 0 0 1.5px rgb(var(--ink) / .5) } .snap i { position: absolute; top: 4px; bottom: 4px; left: calc(4px + var(--x) * 50px); width: calc(var(--w) * 50px); border-radius: 5px; background: var(--fill); transition: left .16s cubic-bezier(.2, .8, .3, 1), width .16s cubic-bezier(.2, .8, .3, 1) }
 @keyframes go { from { transform: translateX(calc(var(--d) * -12px)); opacity: 0 } }
-.fan { position: absolute; inset: 0; width: 100%; height: 100% }
-.fan path.pick { fill: var(--pick); stroke: none }
+.fan { position: absolute; inset: 0; width: 100%; height: 100%; transform-origin: var(--ox) var(--oy); animation: open .3s cubic-bezier(.2, 1.15, .35, 1) }
+@keyframes open { from { transform: scale(.72); opacity: 0 } }
+.fan .pick { fill: var(--pick); stroke: none; opacity: 0; transform-box: view-box; transform-origin: var(--ox) var(--oy); transition: opacity .14s }
+.fan .pick.on { opacity: 1; transition: opacity .1s, transform .2s cubic-bezier(.2, 1.1, .35, 1) }
 .fan line { stroke: rgb(var(--ink) / .14); stroke-width: 1 }
 .fan text { fill: currentColor; stroke: none; font-size: 15px; font-weight: 600; text-anchor: middle; dominant-baseline: middle }
-.fan g { opacity: .72 } .fan g.on { opacity: 1 }
+.fan .it { opacity: .7; transform-box: fill-box; transform-origin: center; transition: transform .2s cubic-bezier(.3, 1.5, .5, 1), opacity .14s } .fan .it.on { opacity: 1; transform: scale(1.2) }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important } }
 </style></head><body><div id="out"></div>
 <script>
 const NAME = 'hud';
 /*SHARED*/
 const out = document.getElementById('out');
-let shape = '', last = 0;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+let shape = '', tall = true, minutes, spin = 0, swing = 0, dial = '';
+
+// One moving value draws everything on a level: bar, number, icon and the way the surface leans.
+const seen = { n: 0, time: 0, gap: 0, far: 0 };
+let from = null;
+const level = follow((at, to, dt) => {
+  const el = out.firstElementChild; if (!el?.classList.contains('level')) return;
+  const off = (1 - at) * 100, moved = from === null ? 0 : at - from; from = at;
+  if (dt) { seen.n++; seen.time += dt; seen.gap += Math.abs(to - at) * dt; seen.far += Math.abs(moved); }
+  // The surface leans with speed and settles, like liquid in a glass.
+  const want = dt && !calm.matches ? Math.max(-6, Math.min(6, moved / dt * 2.6)) : 0;
+  swing += (want - swing) * Math.min(1, (dt || 1) * 14);
+  if (Math.abs(swing) < .05) swing = 0;
+  const [fill, back] = [el.lastElementChild, el.lastElementChild.firstElementChild], lean = tall ? swing : -swing * .5;
+  fill.style.transform = tall ? `translateY(${off}vh) rotate(${lean}deg)` : `translateX(${-off}vw) rotate(${lean}deg)`;
+  back.style.transform = tall ? `rotate(${-lean}deg) translateY(${-off}vh)` : `rotate(${-lean}deg) translateX(${off}vw)`;
+  const say = Math.abs(to - at) > .05 ? Math.max(0, Math.min(1, at)) : to; // counts along on a long jump, exact under a finger
+  const text = minutes === undefined ? `${Math.round(say * 100)}` : minutes ? `${minutes} min` : 'Off';
+  for (const b of el.querySelectorAll('b')) if (b.textContent !== text) b.textContent = text;
+  if (dial === 'volume') { el.style.setProperty('--w1', Math.min(1, at * 12)); el.style.setProperty('--w2', Math.max(0, Math.min(1, (at - .35) * 5))); }
+  if (dial === 'brightness') for (const s of el.querySelectorAll('svg')) s.style.transform = `rotate(${at * 90}deg)`;
+  // Keep leaning back after the bar has arrived.
+  if (at === to && swing && !spin) { const settle = () => { spin = 0; if (swing) { from = at; level.redraw(); swing *= .8; spin = requestAnimationFrame(settle); } }; spin = requestAnimationFrame(settle); }
+});
 
 const VIEW = {
-  level({ edge, control, value, minutes }) {
-    const v = edge === 'left' || edge === 'right';
-    const key = `level${v}${control}`;
-    if (shape !== key) out.innerHTML = `<div class="level ${v ? 'v' : 'h'}"><i></i>${icon(control)}<b></b></div>`;
-    const el = out.firstChild, pct = Math.round(value * 100);
-    el.style.setProperty('--p', `${value * 100}%`);
-    if (shape === key) el.style.setProperty('--tilt', `${Math.max(-7, Math.min(7, (value - last) * 160))}deg`);
-    clearTimeout(VIEW.t); VIEW.t = setTimeout(() => el.style.setProperty('--tilt', '0deg'), 60);
-    el.classList.toggle('lit', value > (v ? .13 : .1));
-    el.classList.toggle('over', value > (v ? .87 : .9));
-    el.lastChild.textContent = minutes === undefined ? pct : minutes ? `${minutes} min` : 'Off';
-    last = value; shape = key;
+  level(m) {
+    tall = m.edge === 'left' || m.edge === 'right'; minutes = m.minutes; dial = m.icon || m.control;
+    const key = `level${tall}${dial}`, fresh = shape !== key;
+    if (fresh) { const ink = `<div class="ink">${icon(dial)}<b></b></div>`; out.innerHTML = `<div class="level ${tall ? 'v' : 'h'}">${ink}<div class="fill">${ink}</div></div>`; from = null; swing = 0; }
+    shape = key; level(m.value, fresh);
   },
-  step({ control, dir }) {
-    out.innerHTML = `<div class="toast">${icon(control)}<span>${STEP[control]?.[dir > 0 ? 1 : 0] ?? ''}</span></div>`;
+  step({ control, dir, text }) {
+    out.innerHTML = `<div class="toast">${icon(control)}<span></span></div>`;
+    out.querySelector('span').textContent = text ?? STEP[control]?.[dir > 0 ? 1 : 0] ?? '';
     const s = out.querySelector('svg'); s.classList.add('go'); s.style.setProperty('--d', dir); shape = '';
   },
   window({ slot, x, w }) {
@@ -69,20 +93,31 @@ const VIEW = {
   fan({ corner, items, aim }) {
     const R = 300, n = items.length, right = corner[1] === 'r', bottom = corner[0] === 'b';
     const at = (r, a) => { const x = r * Math.cos(a), y = r * Math.sin(a); return [right ? R - x : x, bottom ? R - y : y].map(k => k.toFixed(1)); };
-    const step = Math.PI / 2 / n, flip = right !== bottom;
-    const wedge = i => { const a = i * step, b = a + step, s = flip ? 0 : 1;
-      return `<path class="pick" d="M${at(132, a)}L${at(R, a)}A${R} ${R} 0 0 ${s} ${at(R, b)}L${at(132, b)}A132 132 0 0 ${1 - s} ${at(132, a)}z"/>`; };
-    const [tx, ty] = at(92, Math.PI / 4);
-    out.innerHTML = `<svg class="fan" viewBox="0 0 ${R} ${R}">${aim === null ? '' : wedge(aim)}
-      ${items.slice(1).map((_, i) => { const [a, b] = at(150, (i + 1) * step), [c, d] = at(R - 18, (i + 1) * step); return `<line x1="${a}" y1="${b}" x2="${c}" y2="${d}"/>`; }).join('')}
-      ${items.map((id, i) => { const [x, y] = at(222, (i + .5) * step); return `<g class="${i === aim ? 'on' : ''}" transform="translate(${x - 16} ${y - 16}) scale(1.34)">${P[split(id)[0]] || P.none}</g>`; }).join('')}
-      <text x="${tx}" y="${ty}"></text></svg>`;
+    const step = Math.PI / 2 / n, flip = right !== bottom, key = `fan${corner}${items}`;
+    if (shape !== key) {
+      const s = flip ? 0 : 1, [tx, ty] = at(92, Math.PI / 4);
+      out.innerHTML = `<svg class="fan" viewBox="0 0 ${R} ${R}" style="--ox:${right ? '100%' : '0%'};--oy:${bottom ? '100%' : '0%'}">
+        <path class="pick" d="M${at(132, 0)}L${at(R, 0)}A${R} ${R} 0 0 ${s} ${at(R, step)}L${at(132, step)}A132 132 0 0 ${1 - s} ${at(132, 0)}z"/>
+        ${items.slice(1).map((_, i) => { const [a, b] = at(150, (i + 1) * step), [c, d] = at(R - 18, (i + 1) * step); return `<line x1="${a}" y1="${b}" x2="${c}" y2="${d}"/>`; }).join('')}
+        ${items.map((id, i) => { const [x, y] = at(222, (i + .5) * step); return `<g transform="translate(${x - 16} ${y - 16}) scale(1.34)"><g class="it">${P[split(id)[0]] || P.none}</g></g>`; }).join('')}
+        <text x="${tx}" y="${ty}"></text></svg>`;
+      shape = key;
+    }
+    // One wedge turns to the slice you point at, rather than a new one appearing there.
+    const pick = out.querySelector('.pick');
+    if (aim !== null) pick.style.transform = `rotate(${(flip ? -1 : 1) * aim * 90 / n}deg)`;
+    pick.classList.toggle('on', aim !== null);
+    out.querySelectorAll('.it').forEach((g, i) => g.classList.toggle('on', i === aim));
     out.querySelector('text').textContent = aim === null ? '' : actionName(items[aim]);
-    shape = '';
   },
-  hide() {},
+  hide() {
+    shape = '';
+    // How evenly that slide was drawn, for the health check.
+    if (seen.n > 12) send({ op: 'drawn', fps: Math.round(seen.n / seen.time), behind: Math.round(seen.gap / Math.max(seen.far, .01) * 1000) });
+    seen.n = seen.time = seen.gap = seen.far = 0;
+  },
 };
-const STEP = { tabs: ['Previous tab', 'Next tab'], undo: ['Undo', 'Redo'], zoom: ['Zoom out', 'Zoom in'], spaces: ['Left', 'Right'], track: ['Previous track', 'Next track'], seek: ['Back', 'Forward'], apps: ['Previous app', 'Next app'], history: ['Back', 'Forward'] };
+const STEP = { tabs: ['Previous tab', 'Next tab'], undo: ['Undo', 'Redo'], zoom: ['Zoom out', 'Zoom in'], spaces: ['Left', 'Right'], track: ['Previous track', 'Next track'], seek: ['Back', 'Forward'], apps: ['Previous app', 'Next app'], history: ['Back', 'Forward'], windows: ['Previous window', 'Next window'] };
 const SLOTS = ['Left third', 'Left half', 'Left two thirds', 'Full', 'Right two thirds', 'Right half', 'Right third'];
 rim.hud = m => VIEW[m.kind]?.(m);
 send({ op: 'ready', from: NAME });

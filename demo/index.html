@@ -15,6 +15,7 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
 #screen { position: relative; overflow: hidden; border-radius: 0 0 22px 22px; color: var(--ink); isolation: isolate }
 #wall { position: absolute; inset: 0 -10%; width: 120%; height: 100%; z-index: -1; transition: transform .5s cubic-bezier(.2, .8, .2, 1) }
 #wall .day { opacity: 0; transition: opacity .5s } .light #wall .day { opacity: 1 }
+#warm { position: absolute; inset: 0; background: #ff9a3c; mix-blend-mode: multiply; opacity: 0; pointer-events: none; z-index: 29 }
 #dim { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 30 }
 #bar { position: absolute; inset: 0 0 auto; height: 34px; display: flex; align-items: center; gap: 16px; padding: 0 14px; font-size: 13px; z-index: 5 }
 #bar b { font-weight: 700 } #bar .r { margin-left: auto; display: flex; align-items: center; gap: 12px }
@@ -34,7 +35,7 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
 iframe { border: 0; display: block; color-scheme: dark; background: transparent } .light iframe { color-scheme: light }
 #panel { position: absolute; right: 12px; top: 40px; width: 320px; height: 420px; border-radius: 28px; overflow: hidden; z-index: 20; transition: opacity .16s, transform .22s cubic-bezier(.3, 1.3, .5, 1), visibility .22s; transform-origin: 100% 0 }
 #panel iframe { width: 320px; height: 100% } #panel.shut { opacity: 0; visibility: hidden; transform: translateY(-8px) }
-#hud { position: absolute; z-index: 25; pointer-events: none; opacity: 0; transition: opacity .22s; overflow: hidden } #hud.on { opacity: 1; transition: opacity .1s } #hud iframe { width: 100%; height: 100% }
+#hud { position: absolute; z-index: 25; pointer-events: none; opacity: 0; transform: translate(var(--ex, 0px), var(--ey, 0px)); transition: opacity .22s, transform .3s cubic-bezier(.4, 0, .6, 1); overflow: hidden } #hud.on { opacity: 1; transform: translate(var(--px, 0px), var(--py, 0px)); transition: opacity .1s, transform .34s cubic-bezier(.3, 1.45, .5, 1) } #hud iframe { width: 100%; height: 100% }
 #lock { position: absolute; inset: 0; z-index: 28; display: grid; place-content: center; text-align: center; font-size: 15px; opacity: 0; visibility: hidden; transition: .3s; background: rgb(6 20 26 / .45); -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px); color: #fff } #lock.on { opacity: 1; visibility: visible } #lock b { font-size: 64px; font-weight: 600; line-height: 1; letter-spacing: -.02em }
 #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 29 } #flash.on { animation: fl .5s } @keyframes fl { from { opacity: .85 } }
 
@@ -70,7 +71,7 @@ iframe { border: 0; display: block; color-scheme: dark; background: transparent 
   <div id="dock" class="glass"></div>
   <div id="panel" class="glass shut"><iframe id="fpanel" src="panel.html" title="Rim panel"></iframe></div>
   <div id="hud" class="glass"><iframe id="fhud" src="hud.html" title="Level" tabindex="-1"></iframe></div>
-  <div id="lock"><b></b>Locked. Touch the trackpad.</div><div id="flash"></div><div id="dim"></div>
+  <div id="lock"><b></b>Locked. Touch the trackpad.</div><div id="flash"></div><div id="warm"></div><div id="dim"></div>
 </div>
 <div id="deck"><div id="keys"></div>
   <div id="pad" aria-label="Trackpad. Drag along an edge." role="application"><div id="zones"></div><div id="well"></div><div id="say">Loading</div><div id="fingers"></div></div>

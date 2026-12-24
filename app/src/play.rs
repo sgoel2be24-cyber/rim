@@ -6,10 +6,10 @@ use rim_core::{Config, Contact, Control};
 use std::process::Command;
 use std::time::Duration;
 
-/// The defaults, with the window on the bottom edge.
+/// The defaults, with the window on the bottom edge, and the two new controls these Macs can show.
 pub fn config() -> Config {
     let mut c = Config::default();
-    c.layers[0].edges[3] = Control::Window;
+    c.layers[0].edges = [Control::Dim, Control::Volume, Control::Output, Control::Window];
     c
 }
 
@@ -22,6 +22,11 @@ fn touch(at: Option<(f32, f32)>) {
 }
 fn slide(a: (f32, f32), b: (f32, f32)) {
     for i in 0..=40 { let k = i as f32 / 40.0; touch(Some((a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k))); }
+}
+/// Up and down along an edge for a while, the way a hand does it.
+fn sway(x: f32, mid: f32, reach: f32, turns: f32) {
+    let n = (turns * 120.0) as i32;
+    for i in 0..=n { touch(Some((x, mid + reach * (i as f32 / 120.0 * std::f32::consts::TAU).sin()))); }
 }
 fn rest(at: (f32, f32), ms: u64) { for _ in 0..ms / 10 { touch(Some(at)); } }
 fn lift() { touch(None); wait(700); }
@@ -67,13 +72,44 @@ pub fn go() {
     slide((0.97, 0.25), end);
     picture(&folder, "volume", Some(end));
     lift();
+    sys::settle();
     say("Right edge turns the volume up", volume() > 0.6, format!("0.30 to {:.2}", volume()));
+    // The app prints how evenly it drew this one.
+    sway(0.97, 0.5, 0.2, 2.0);
+    lift();
+    wait(900);
+    sys::set_level(Control::Volume, 0.8);
+    let end = (0.97, 0.95);
+    slide((0.97, 0.5), end);
+    rest(end, 200);
+    picture(&folder, "full", Some(end));
+    lift();
+    sys::settle();
+    say("And stops at the top", volume() > 0.99, format!("{:.2}", volume()));
+    sys::set_level(Control::Volume, 0.7);
+    sys::settle();
     let loud = volume();
     double_tap((0.96, 0.96));
     say("Top right double tap mutes", volume() == 0.0, format!("{loud:.2} to {:.2}", volume()));
     double_tap((0.96, 0.96));
     say("And again brings it back", (volume() - loud).abs() < 0.02, format!("{:.2}", volume()));
     sys::set_level(Control::Volume, was);
+
+    let outputs = sys::output_names();
+    let end = (0.55, 0.97);
+    slide((0.3, 0.97), end);
+    rest(end, 200);
+    picture(&folder, "output", Some(end));
+    lift();
+    say("Top edge names the output", !outputs.is_empty(), format!("{outputs:?}"));
+
+    slide((0.03, 0.8), (0.03, 0.3));
+    lift();
+    let dark = sys::picture_top().unwrap_or(-1.0);
+    slide((0.03, 0.3), (0.03, 0.9));
+    lift();
+    let back = sys::picture_top().unwrap_or(-1.0);
+    say("Left edge dims past the end, and back", (0.15..0.7).contains(&dark) && back > 0.98, format!("{dark:.2}, then {back:.2}"));
 
     let before = window();
     let end = (0.95, 0.03);
@@ -83,7 +119,14 @@ pub fn go() {
     let after = window();
     let moved = matches!((before, after), (Some(b), Some(a)) if a.x > b.x + 50.0 && a.w < 500.0);
     say("Bottom edge moves the window", moved, format!("{before:?} to {after:?}"));
+    let seen = std::thread::spawn(|| {
+        let mut at: Vec<i32> = vec![];
+        for _ in 0..240 { if let Some(w) = window() { at.push(w.x as i32); } wait(8); }
+        at.dedup();
+        at.len()
+    });
     wheel(find("snapback"), None);
+    println!("     Window drawn at {} places on its way back", seen.join().unwrap_or(0));
     say("Snap back returns it", before.is_some() && window() == before, format!("{:?}", window()));
 
     let theme = sys::is_dark();
