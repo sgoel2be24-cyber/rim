@@ -111,6 +111,10 @@ pub struct Config {
     pub layers: Vec<Layer>,
     /// Double-tap action for each corner: tl, tr, bl, br.
     pub corners: [String; 4],
+    /// Triple-tap action for each corner.
+    pub corners3: [String; 4],
+    /// Taps anywhere: three fingers once, twice and three times, then four fingers once and twice.
+    pub taps: [String; 5],
     /// Which corner opens the fan when held.
     pub fan_corner: Option<Corner>,
     pub fan: Vec<String>,
@@ -141,7 +145,10 @@ impl Default for Config {
         Config {
             on: true,
             layers: vec![Layer::default()],
-            corners: ["none".into(), "mute".into(), "none".into(), "none".into()],
+            corners: ["none", "mute", "none", "none"].map(String::from),
+            corners3: ["none"; 4].map(String::from),
+            // On from the start, only what nobody does by accident.
+            taps: ["none", "none", "play", "none", "screenshot"].map(String::from),
             fan_corner: Some(Corner::Tl),
             fan: ["play", "snapback", "awake", "dark", "lock"].map(String::from).to_vec(),
             scenes: vec![

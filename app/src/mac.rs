@@ -108,6 +108,13 @@ struct Pose {
 /// A borderless window with system glass behind a transparent web view.
 struct Surface { win: Retained<Glass>, glass: Retained<NSView>, web: Retained<WKWebView>, pose: Pose }
 
+/// macOS can be set to look words up on a three-finger tap. It is off unless someone turned it on.
+fn looks_up() -> bool {
+    [ns_string!("com.apple.AppleMultitouchTrackpad"), ns_string!("com.apple.driver.AppleBluetoothMultitouch.trackpad")].into_iter().any(|d| {
+        NSUserDefaults::initWithSuiteName(NSUserDefaults::alloc(), Some(d)).is_some_and(|u| u.integerForKey(ns_string!("TrackpadThreeFingerTapGesture")) == 2)
+    })
+}
+
 /// People who turned on Reduce motion get none of the gliding.
 pub fn still() -> bool { NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion() }
 
@@ -307,7 +314,12 @@ impl Platform for Mac {
             }
             "output" => Some(sys::next_output(1).unwrap_or("No other output".into())),
             "screenoff" => spawn("/usr/bin/pmset", &["displaysleepnow"], "Screen off"),
-            "emoji" => { sys::emoji(); Some("Emoji".into()) }
+            "emoji" => sys::shortcut(id).then(|| "Emoji".into()),
+            "middle" => sys::middle_click().then(String::new),
+            "copy" => sys::shortcut(id).then(|| "Copied".into()),
+            "paste" => sys::shortcut(id).then(|| "Pasted".into()),
+            "reopen" => sys::shortcut(id).then(|| "Tab reopened".into()),
+            "spotlight" => sys::shortcut(id).then(|| "Spotlight".into()),
             "screenshot" => open(&["-a", "Screenshot"], "Screenshot"),
             "mission" => open(&["-a", "Mission Control"], "Mission Control"),
             "desktop" => spawn("/System/Applications/Mission Control.app/Contents/MacOS/Mission Control", &["1"], "Desktop"),
@@ -555,7 +567,9 @@ impl App {
             sys::filter(true);
         }
         if !self.c.sliding() { self.c.engine.aspect = f.aspect; self.c.engine.mouse = f.mouse; }
-        self.c.frame(&f.contacts, f.time, sys::mods(), &mut self.mac);
+        let mods = sys::mods();
+        self.c.frame(&f.contacts, f.time, mods, &mut self.mac);
+        if let Some(n) = f.fingers.filter(|_| !sys::just_clicked()) { self.c.fingers(n, f.time, mods, &mut self.mac); }
         if f.contacts.is_empty() && self.c.owns_click(f.time) { sys::drop_clicks_until(f.time + 0.3); }
         if !f.contacts.is_empty() { sys::drop_clicks_until(0.0); }
         if let (true, Some((c, v))) = (self.open, self.c.live()) {
@@ -658,7 +672,7 @@ impl App {
         let v = json!({
             "config": self.c.cfg, "levels": levels, "layer": self.c.layer(), "timer": self.c.timer_left(sys::now()),
             "awake": self.mac.awake.is_some(), "trusted": sys::trusted(), "login": login == Some(1),
-            "app": {"bundle": self.front.0, "name": self.front.1}, "trackpad": sys::has_trackpad(), "build": env!("CARGO_PKG_VERSION"),
+            "app": {"bundle": self.front.0, "name": self.front.1}, "trackpad": sys::has_trackpad(), "lookup": looks_up(), "build": env!("CARGO_PKG_VERSION"),
         });
         self.panel.js("state", &v);
     }
@@ -697,6 +711,10 @@ impl App {
                 let none: *mut *mut AnyObject = std::ptr::null_mut();
                 let _: bool = unsafe { if m["on"] == true { msg_send![&*s, registerAndReturnError: none] } else { msg_send![&*s, unregisterAndReturnError: none] } };
             },
+            "trackpad" => {
+                self.close_panel();
+                let _ = std::process::Command::new("/usr/bin/open").arg("x-apple.systempreferences:com.apple.Trackpad-Settings.extension").spawn();
+            }
             "trust" => {
                 self.close_panel();
                 let yes = NSNumber::new_bool(true);
@@ -785,6 +803,7 @@ fn health(devices: usize) -> Vec<String> {
     say("Other monitor", true, match sys::monitor_brightness() { Some(v) => format!("answers, {v:.2}"), None => "none that answers".into() });
     let solid = NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceTransparency();
     say("Glass", true, format!("{}{}", if glass_class().is_some() { "Liquid Glass" } else { "system blur" }, if solid { ", but Reduce transparency is on in System Settings, so it looks solid" } else { "" }));
+    say("Three-finger tap", true, if looks_up() { "also looks words up, in Trackpad settings" } else { "free" }.into());
     say("Motion", true, if still() { "off, because Reduce motion is on in System Settings" } else { "on" }.into());
     say("Accessibility", sys::trusted(), String::new());
     say("Pointer filter", sys::filter_ready(), String::new());

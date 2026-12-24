@@ -6,7 +6,20 @@ use crate::config::{Config, Control, Corner, Edge};
 pub struct Contact { pub id: i32, pub x: f32, pub y: f32 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Mods { pub function: bool, pub alt: bool, pub shift: bool }
+pub struct Mods {
+    pub function: bool,
+    pub alt: bool,
+    pub shift: bool,
+    /// A key went down a moment ago: whatever lands on the trackpad now is more likely a palm than a gesture.
+    pub typing: bool,
+}
+
+impl Mods {
+    /// Whether gestures may start at all.
+    pub fn allow(&self, cfg: &Config) -> bool {
+        cfg.on && !self.typing && match cfg.require.as_str() { "fn" => self.function, "alt" => self.alt, _ => true }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -17,6 +30,7 @@ pub enum Event {
     Step { edge: Edge, control: Control, dir: i32 },
     /// Velocity in sweeps per second at the moment of lifting.
     SlideEnd { edge: Edge, control: Control, velocity: f32 },
+    /// One quick tap in a corner. The controller counts them.
     CornerTap(Corner),
     FanOpen(Corner),
     /// The slice the finger points at, or None while it is still in the corner.
@@ -27,7 +41,6 @@ pub enum Event {
 const MOVE: f32 = 0.022; // travel before a touch becomes a slide
 const CORNER: f32 = 0.16; // corner size, share of height
 const TAP: f64 = 0.24;
-const DOUBLE: f64 = 0.38;
 const HOLD: f64 = 0.36;
 const DEAD: f32 = 0.12; // closer than this points at nothing
 
@@ -46,7 +59,6 @@ enum State {
 
 pub struct Engine {
     state: State,
-    last_tap: Option<(Corner, f64)>,
     /// The last quick tap in a corner, so the app can drop the click macOS makes of it.
     pub tapped: Option<(Corner, f64)>,
     /// Trackpad width divided by height.
@@ -56,7 +68,7 @@ pub struct Engine {
 }
 
 impl Default for Engine {
-    fn default() -> Self { Engine { state: State::Idle, last_tap: None, tapped: None, aspect: 1.6, mouse: false } }
+    fn default() -> Self { Engine { state: State::Idle, tapped: None, aspect: 1.6, mouse: false } }
 }
 
 impl Engine {
@@ -103,13 +115,7 @@ impl Engine {
             match self.state {
                 State::Pending { tr, corner: Some(c) } if t - tr.t0 <= TAP => {
                     self.tapped = Some((c, t));
-                    match self.last_tap {
-                        Some((lc, lt)) if lc == c && t - lt <= DOUBLE => {
-                            self.last_tap = None;
-                            out.push(Event::CornerTap(c));
-                        }
-                        _ => self.last_tap = Some((c, t)),
-                    }
+                    out.push(Event::CornerTap(c));
                 }
                 State::Slide { edge, control, vel, tr, .. } => {
                     // A finger that stopped before lifting did not flick.
@@ -125,7 +131,6 @@ impl Engine {
 
         // A second finger means scrolling, pinching or typing with a palm down.
         if contacts.len() > 1 {
-            self.last_tap = None;
             out = self.cancel();
             self.state = State::Dead;
             return out;
@@ -138,8 +143,7 @@ impl Engine {
                 let tr = Track { id: c.id, x0: c.x, y0: c.y, x: c.x, y: c.y, t0: t, t };
                 let corner = self.corner_at(c.x, c.y);
                 let near = self.edge_for(&tr, true, cfg).is_some() || self.edge_for(&tr, false, cfg).is_some();
-                let held = match cfg.require.as_str() { "fn" => mods.function, "alt" => mods.alt, _ => true };
-                self.state = if cfg.on && held && (corner.is_some() || near) { State::Pending { tr, corner } } else { State::Dead };
+                self.state = if mods.allow(cfg) && (corner.is_some() || near) { State::Pending { tr, corner } } else { State::Dead };
             }
             State::Pending { tr, .. } | State::Slide { tr, .. } | State::Fan { tr, .. } if tr.id != c.id => {
                 out = self.cancel();
@@ -160,7 +164,6 @@ impl Engine {
                         None => State::Dead,
                     };
                 } else if corner.is_some() && corner == cfg.fan_corner && t - tr.t0 >= HOLD {
-                    self.last_tap = None;
                     out.push(Event::FanOpen(corner.unwrap()));
                     (tr.x0, tr.y0) = (c.x, c.y);
                     self.state = State::Fan { tr, aim: None };

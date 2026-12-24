@@ -24,18 +24,30 @@ impl Platform for Fake {
     fn window(&mut self, s: Option<usize>) -> bool { self.slots.push(s); true }
 }
 
-struct Rig { c: Controller, p: Fake, t: f64, m: Mods }
+struct Rig { c: Controller, p: Fake, t: f64, m: Mods, many: Taps, id: i32 }
 impl Rig {
     fn new() -> Self { Self::with(|_| {}) }
     fn with(f: impl FnOnce(&mut Config)) -> Self {
         let mut cfg = Config { speed: 1.0, ..Config::default() };
         f(&mut cfg);
-        Rig { c: Controller::new(cfg), p: Fake { vol: 0.5, bright: 0.5, ..Fake::default() }, t: 100.0, m: Mods::default() }
+        Rig { c: Controller::new(cfg), p: Fake { vol: 0.5, bright: 0.5, ..Fake::default() }, t: 100.0, m: Mods::default(), many: Taps::new(), id: 100 }
     }
     fn touch(&mut self, pts: &[(f32, f32)]) {
         self.t += 0.01;
         let c: Vec<_> = pts.iter().enumerate().map(|(i, p)| Contact { id: i as i32, x: p.0, y: p.1 }).collect();
         self.c.frame(&c, self.t, self.m, &mut self.p);
+        if let Some(n) = self.many.frame(&c, self.t, 1.6) { self.c.fingers(n, self.t, self.m, &mut self.p); }
+    }
+    /// Tap with several fingers in the middle, landing and lifting a little unevenly as hands do.
+    fn many(&mut self, n: usize) { self.press(n, 12, 0.0); self.wait(0.12); }
+    fn press(&mut self, n: usize, frames: usize, travel: f32) {
+        self.id += 10;
+        for f in 0..=frames {
+            self.t += 0.01;
+            let c: Vec<_> = (0..n).filter(|i| f >= *i && f < frames - i / 2).map(|i| Contact { id: self.id + i as i32, x: 0.35 + 0.08 * i as f32, y: 0.5 + travel * f as f32 / frames as f32 }).collect();
+            self.c.frame(&c, self.t, self.m, &mut self.p);
+            if let Some(n) = self.many.frame(&c, self.t, 1.6) { self.c.fingers(n, self.t, self.m, &mut self.p); }
+        }
     }
     fn drag(&mut self, a: (f32, f32), b: (f32, f32)) {
         for i in 0..=50 { let k = i as f32 / 50.0; self.touch(&[(a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k)]); }
@@ -78,7 +90,7 @@ const R: f32 = 0.98;
     assert_eq!(r.p.vol, v); assert_eq!(r.p.held, [true, false]);
 }
 #[test] fn fine_is_a_quarter() {
-    let mut r = Rig::new(); r.m = Mods { shift: true, alt: true, function: false };
+    let mut r = Rig::new(); r.m = Mods { shift: true, alt: true, ..Mods::default() };
     r.slide((R, 0.2), (R, 0.6)); assert!((r.p.vol - 0.6).abs() < 0.02, "{}", r.p.vol);
 }
 #[test] fn needs_the_key_when_asked() {
@@ -260,4 +272,54 @@ const R: f32 = 0.98;
 }
 #[test] fn scenes_from_before_warmth_still_load() {
     let s: Scene = serde_json::from_str(r#"{"name":"Old","volume":0.5,"brightness":null,"keylight":null}"#).unwrap(); assert_eq!(s.warmth, None);
+}
+fn tapper() -> Rig { Rig::with(|c| c.taps = ["none", "a", "b", "c", "d"].map(String::from)) }
+#[test] fn many_fingers_are_counted() {
+    for (n, times, want) in [(3, 2, "a"), (3, 3, "b"), (4, 1, "c"), (4, 2, "d")] {
+        let mut r = tapper(); for _ in 0..times { r.many(n); } r.wait(0.6);
+        assert_eq!(r.p.actions, [want], "{n} fingers, {times} times");
+    }
+    let mut r = tapper(); r.many(3); r.wait(1.0); assert!(r.p.actions.is_empty(), "three fingers once is left to macOS");
+}
+#[test] fn one_tap_with_three_fingers() {
+    let mut r = Rig::with(|c| c.taps = ["middle", "none", "none", "none", "none"].map(String::from));
+    r.many(3); assert_eq!(r.p.actions, ["middle"], "at once"); assert!(r.p.hud.is_empty(), "and without a word");
+    let mut r = Rig::with(|c| c.taps[0] = "middle".into()); // with triple tap also in use
+    r.many(3); assert!(r.p.actions.is_empty()); r.wait(0.6); assert_eq!(r.p.actions, ["middle"]);
+    for _ in 0..3 { r.many(3); } r.wait(0.6); assert_eq!(r.p.actions, ["middle", "play"]);
+}
+#[test] fn no_waiting_without_a_reason() {
+    let mut r = Rig::with(|c| c.taps = ["none", "a", "none", "c", "none"].map(String::from));
+    r.many(4); assert_eq!(r.p.actions, ["c"]); r.many(4); assert_eq!(r.p.actions, ["c", "c"], "and again for the next one");
+    r.t += 1.0; r.many(3); r.many(3); assert_eq!(r.p.actions.last().unwrap(), "a");
+}
+#[test] fn everyday_touches_mean_nothing() {
+    let mut r = tapper();
+    for _ in 0..3 { r.tap(0.5, 0.5); r.t += 0.1; } r.wait(1.0); // selecting a paragraph
+    for _ in 0..3 { r.many(2); } r.wait(1.0); // second click, smart zoom
+    for n in [3, 4] { for _ in 0..3 { r.press(n, 14, 0.12); r.wait(0.1); } r.wait(1.0); } // swipes
+    for n in [3, 4] { for _ in 0..3 { r.press(n, 45, 0.0); r.wait(0.1); } r.wait(1.0); } // resting
+    for _ in 0..3 { r.many(5); } r.wait(1.0); // a whole hand
+    r.many(3); r.wait(0.8); r.many(3); r.wait(1.0); // far apart
+    assert!(r.p.actions.is_empty(), "{:?}", r.p.actions);
+}
+#[test] fn typing_keeps_rim_quiet() {
+    let mut r = tapper(); r.m.typing = true;
+    for _ in 0..2 { r.many(4); } r.slide((R, 0.3), (R, 0.7)); r.tap(0.97, 0.95); r.tap(0.97, 0.95); r.wait(1.0);
+    assert!(r.p.actions.is_empty()); assert_eq!(r.p.vol, 0.5);
+    r.m.typing = false; r.many(4); r.many(4); r.wait(1.0); assert_eq!(r.p.actions, ["d"]);
+    r.drag((R, 0.3), (R, 0.4)); let v = r.p.vol; r.m.typing = true; r.drag((R, 0.4), (R, 0.5)); r.lift(); assert!(r.p.vol > v, "a slide under way carries on");
+}
+#[test] fn corners_can_be_tapped_three_times() {
+    let mut r = Rig::with(|c| c.corners3[1] = "lock".into());
+    r.tap(0.97, 0.95); r.tap(0.97, 0.95); assert!(r.p.actions.is_empty(), "waiting to see if a third one comes");
+    r.tap(0.97, 0.95); assert_eq!(r.p.actions, ["lock"]);
+    r.wait(1.0); r.tap(0.97, 0.95); r.tap(0.97, 0.95); r.wait(0.6); assert_eq!(r.p.actions, ["lock", "mute"]);
+    assert!(!r.c.busy() || r.p.hud.last().is_some());
+}
+#[test] fn off_means_off_for_taps_too() {
+    let mut r = Rig::with(|c| { c.on = false; c.taps = ["none", "a", "b", "c", "d"].map(String::from); }); r.many(4); r.wait(1.0); assert!(r.p.actions.is_empty());
+}
+#[test] fn settings_from_before_taps_still_load() {
+    let c: Config = serde_json::from_str(r#"{"on":true,"corners":["none","mute","none","none"]}"#).unwrap(); assert_eq!(c.taps[2], "play"); assert_eq!(c.corners3[0], "none");
 }

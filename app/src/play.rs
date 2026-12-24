@@ -1,6 +1,6 @@
 //! `Rim --play <folder>`: made-up fingers through the real app, with a picture at each point.
 //! It checks what the Mac did, not what Rim meant to do. Used on GitHub's Macs, which have no trackpad.
-use crate::sys::{self, Frame, Point, Rect, Window};
+use crate::sys::{self, Point, Rect, Window};
 use objc2_app_kit::NSWorkspace;
 use rim_core::{Config, Contact, Control};
 use std::cell::Cell;
@@ -12,6 +12,7 @@ use std::time::Duration;
 pub fn config() -> Config {
     let mut c = Config::default();
     c.layers[0].edges = [Control::Dim, Control::Volume, Control::Output, Control::Window];
+    c.taps = ["middle", "mute", "dark", "none", "mute"].map(String::from);
     c
 }
 
@@ -20,14 +21,22 @@ fn wait(ms: u64) { std::thread::sleep(Duration::from_millis(ms)) }
 // A trackpad reports on a clock of its own. Sleeping 10 ms at a time does not: on a busy Mac each sleep runs
 // long, and a quick tap turns into a slow press. So every report has a due time, and carries that time.
 thread_local! { static DUE: Cell<f64> = const { Cell::new(0.0) }; }
-fn touch(at: Option<(f32, f32)>) {
+fn touch(at: Option<(f32, f32)>) { fingers(at.as_slice()) }
+fn fingers(at: &[(f32, f32)]) {
     let now = sys::now();
     let due = if now - DUE.get() > 0.06 { now } else { DUE.get() };
-    let contacts = at.iter().map(|&(x, y)| Contact { id: 1, x, y }).collect();
-    sys::send(Frame { contacts, time: due, aspect: 1.6, mouse: false });
+    let contacts = at.iter().enumerate().map(|(i, &(x, y))| Contact { id: 1 + i as i32, x, y }).collect();
+    sys::route(1, contacts, 1.6, due);
     DUE.set(due + 0.01);
     let left = due + 0.01 - sys::now();
     if left > 0.0 { std::thread::sleep(Duration::from_secs_f64(left)); }
+}
+/// Quick taps in the middle with several fingers, moving up by `travel` meanwhile.
+fn taps(n: usize, times: usize, travel: f32) {
+    for _ in 0..times {
+        for f in 0..6 { let y = 0.5 + travel * f as f32 / 5.0; let all: Vec<_> = (0..n).map(|i| (0.35 + 0.08 * i as f32, y)).collect(); fingers(&all); }
+        for _ in 0..9 { fingers(&[]); }
+    }
 }
 fn slide(a: (f32, f32), b: (f32, f32)) {
     for i in 0..=40 { let k = i as f32 / 40.0; touch(Some((a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k))); }
@@ -138,6 +147,32 @@ pub fn go() {
     say("Top right double tap mutes", volume() == 0.0, format!("{loud:.2} to {:.2}", volume()));
     double_tap((0.96, 0.96));
     say("And again brings it back", (volume() - loud).abs() < 0.02, format!("{:.2}", volume()));
+
+    // Taps in the middle of the trackpad.
+    let theme = sys::is_dark();
+    let now = || { wait(1000); sys::settle(); (volume() == 0.0, sys::is_dark() != theme, sys::since(25) < 2.0) };
+    for (n, times, travel, name, want) in [
+        (3, 2, 0.0, "Three fingers twice mutes", (true, false, false)),
+        (4, 2, 0.0, "Four fingers twice brings it back", (false, false, false)),
+        (3, 3, 0.0, "Three fingers three times switches dark mode", (false, true, false)),
+        (3, 3, 0.0, "And back", (false, false, false)),
+        (3, 1, 0.0, "Three fingers once clicks the middle button", (false, false, true)),
+    ] {
+        if n == 4 { picture(&folder, "taps", None); }
+        taps(n, times, travel);
+        let got = now();
+        say(name, got == want, format!("muted, flipped, clicked: {got:?}"));
+        wait(1200);
+    }
+    for n in 1..=2 { taps(n, 3, 0.0); wait(500); }
+    for n in 3..=4 { taps(n, 3, 0.2); wait(500); }
+    taps(5, 2, 0.0);
+    let got = now();
+    say("Clicks, swipes and a whole hand do nothing", got == (false, false, false), format!("{got:?}"));
+    sys::stray_key();
+    taps(4, 2, 0.0);
+    let got = now();
+    say("Nor does anything right after a key", got == (false, false, false), format!("{got:?}"));
     sys::set_level(Control::Volume, was);
 
     let (outputs, first) = (sys::output_names(), sys::output_name());
