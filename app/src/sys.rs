@@ -174,12 +174,13 @@ pub fn signal(pid: i32, what: c_int) -> bool {
 }
 
 /// A real click of the mouse, for the self-test.
-pub fn click(at: Point, right: bool) {
+pub fn click(at: Point, right: bool) { press_for(at, right, 60) }
+pub fn press_for(at: Point, right: bool, ms: u64) {
     let Some(make) = private!("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", "CGEventCreateMouseEvent", extern "C" fn(Ref, u32, Point, u32) -> Ref) else { return };
     for kind in if right { [5, 3, 4] } else { [5, 1, 2] } { // move, down, up
         let e = make(std::ptr::null_mut(), kind, at, right as u32);
         if !e.is_null() { unsafe { CGEventPost(0, e); CFRelease(e); } }
-        std::thread::sleep(Duration::from_millis(60));
+        std::thread::sleep(Duration::from_millis(if kind == 5 { 60 } else { ms }));
     }
 }
 pub fn escape() { key(53, 0); }

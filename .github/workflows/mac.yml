@@ -50,7 +50,27 @@ jobs:
           swap dist/Rim.app "Even from a stuck one"
           pkill -x Rim
           cat ~/Library/Logs/Rim.log 2>/dev/null || true
+      - name: Find the panel, with and without an icon
+        timeout-minutes: 3
+        run: |
+          swiftc -O .github/look.swift -o /tmp/look; mkdir -p shots; bad=0
+          panel() { sleep 4; at=$(/tmp/look panel); if [ -n "$at" ]; then echo "ok   $1: $at"; else echo "FAIL $1"; bad=1; fi; }
+          rm -rf ~/Library/Application\ Support/Rim
+          open dist/Rim.app; panel "The first launch shows the panel"
+          pkill -x Rim; sleep 1; ls ~/Library/Application\ Support/Rim
+          open dist/Rim.app; panel "So does every later one"
+          /tmp/look click 200 400; sleep 2
+          if [ -z "$(/tmp/look panel)" ]; then echo "ok   A click outside closes it"; else echo "FAIL A click outside closes it"; bad=1; fi
+          open dist/Rim.app; panel "Opening Rim again while it runs brings it back"
+          pkill -x Rim; /tmp/look crowd & sleep 4
+          open dist/Rim.app; panel "With no room in the menu bar, it still shows"
+          screencapture -x shots/crowded.png
+          set -- $at; [ $# = 4 ] && /tmp/look click $(($1 + $3 - 31)) $(($2 + $4 - 27)); sleep 2
+          if pgrep -x Rim; then echo "FAIL And its power button quits Rim"; bad=1; else echo "ok   And its power button quits Rim"; fi
+          sleep 1; screencapture -x shots/gone.png
+          pkill -x look; exit $bad
       - name: Quit from the menu bar icon
+        if: ${{ !cancelled() }}
         timeout-minutes: 1
         run: dist/Rim.app/Contents/MacOS/Rim --play shots menu && echo "ok   The menu quits Rim"
       - name: Play gestures and check what the Mac did

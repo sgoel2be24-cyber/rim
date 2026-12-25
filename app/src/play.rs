@@ -217,6 +217,10 @@ pub fn go() {
         say("The icon closes it", shown() == Some(false), String::new());
         sys::click(on_icon, false);
         wait(900);
+        sys::press_for(on_icon, false, 600);
+        say("So does a slow press on it", shown() == Some(false), String::new());
+        sys::click(on_icon, false);
+        wait(900);
         sys::escape();
         say("Escape closes it", shown() == Some(false), String::new());
         sys::click(on_icon, false);

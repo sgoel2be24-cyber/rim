@@ -61,6 +61,14 @@ define_class!(
             }
         }
     }
+    unsafe impl NSApplicationDelegate for Hub {
+        // Opening Rim shows the panel, every time. The icon may be hidden, by a full menu bar or behind the camera, and
+        // then this is the only way to the settings and the power button. Starting by itself at login stays quiet.
+        #[unsafe(method(applicationDidFinishLaunching:))]
+        fn launched(&self, _n: &NSNotification) { if !at_login() { with(|a| a.welcome = true); } }
+        #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
+        fn reopened(&self, _a: &NSApplication, _seen: bool) -> bool { with(|a| a.open_panel()); false }
+    }
     impl Hub {
         #[unsafe(method(clicked:))]
         fn clicked(&self, _s: Option<&AnyObject>) {
@@ -540,6 +548,17 @@ fn login_service() -> Option<Retained<AnyObject>> {
     unsafe { msg_send![AnyClass::get(c"SMAppService")?, mainAppService] }
 }
 
+fn icon_window(item: &NSStatusItem) -> Option<Retained<NSWindow>> { item.button(mtm())?.window() }
+
+/// macOS says so in the event that starts the app.
+fn at_login() -> bool {
+    let code = |s: &[u8; 4]| u32::from_be_bytes(*s);
+    let Some(e) = NSAppleEventManager::sharedAppleEventManager().currentAppleEvent() else { return false };
+    let id: u32 = unsafe { msg_send![&*e, eventID] };
+    let why: Option<Retained<NSAppleEventDescriptor>> = unsafe { msg_send![&*e, paramDescriptorForKeyword: code(b"prdt")] };
+    id == code(b"oapp") && why.is_some_and(|d| d.enumCodeValue() == code(b"lgit"))
+}
+
 impl App {
     fn on_frame(&mut self, f: sys::Frame) {
         if self.open && !f.mouse && (f.time - self.last_sent > 0.012 || f.contacts.is_empty()) {
@@ -604,8 +623,7 @@ impl App {
         let n = sys::display_count();
         if n != self.displays { self.displays = n; sys::look_for_monitor(); sys::dim_again(); }
         self.dress();
-        // A menu bar app is easy to miss, so the first launch opens the panel by itself.
-        if std::mem::take(&mut self.welcome) { self.toggle_panel(); }
+        if std::mem::take(&mut self.welcome) { self.open_panel(); }
         if self.dirty { self.save(); }
         if self.open { self.send_state(); }
         self.speed_up();
@@ -641,6 +659,9 @@ impl App {
         lines.push(format!("ok   Full frame rate: {}", if FULL_RATE.get() { "on" } else { "held at 60" }));
         lines.push(format!("ok   Last slide: {}", if self.drawn.is_empty() { "none yet" } else { &self.drawn }));
         lines.push(format!("{} Panel and HUD pages", if self.pages == [true; 2] { "ok  " } else { "FAIL" }));
+        let icon = icon_window(&self.mac.item);
+        let seen = icon.as_ref().is_some_and(|w| w.screen().is_some() && w.occlusionState().contains(NSWindowOcclusionState::Visible));
+        lines.push(format!("{} Menu bar icon: {:?}", if seen { "ok  " } else { "FAIL" }, icon.map(|w| w.frame())));
         if let Some(c) = last_crash() { lines.push(format!("Last crash:\n{c}")); }
         lines.join("\n")
     }
@@ -731,13 +752,20 @@ impl App {
         if self.open { return self.close_panel(); }
         // The click that closed it, through the outside-click monitor, is also a click on the icon.
         if sys::now() - self.closed_at < 0.2 { return; }
-        let Some(b) = self.mac.item.button(mtm()) else { return };
-        let Some(w) = b.window() else { return };
-        let at = w.frame();
-        let h = self.panel.pose.home.size.height;
-        let mut x = at.origin.x + at.size.width / 2.0 - PANEL_W / 2.0;
-        if let Some(s) = w.screen() { let v = s.visibleFrame(); x = x.clamp(v.origin.x + 8.0, (v.origin.x + v.size.width - PANEL_W - 8.0).max(v.origin.x + 8.0)); }
-        self.panel.place(rect(x, at.origin.y - h - 6.0, PANEL_W, h), rect(0.0, 0.0, PANEL_W, h), RADIUS, (0.0, 14.0), (0.0, 0.0));
+        self.open_panel();
+    }
+
+    /// Under the icon, or in the top right corner if the icon is nowhere to be seen. Always on a screen.
+    fn open_panel(&mut self) {
+        if self.open { return; }
+        let icon = icon_window(&self.mac.item);
+        let Some(s) = icon.as_ref().and_then(|w| w.screen()).or_else(|| NSScreen::mainScreen(mtm())) else { return };
+        let (v, h) = (s.visibleFrame(), self.panel.pose.home.size.height);
+        let (right, top) = (v.origin.x + v.size.width, v.origin.y + v.size.height);
+        let at = icon.filter(|w| w.screen().is_some()).map(|w| w.frame());
+        let x = at.map_or(right, |i| i.origin.x + i.size.width / 2.0 - PANEL_W / 2.0).clamp(v.origin.x + 8.0, (right - PANEL_W - 8.0).max(v.origin.x + 8.0));
+        let y = at.map_or(top, |i| i.origin.y.min(top)) - h - 6.0;
+        self.panel.place(rect(x, y, PANEL_W, h), rect(0.0, 0.0, PANEL_W, h), RADIUS, (0.0, 14.0), (0.0, 0.0));
         self.front = front_app();
         self.c.set_app(&self.front.0);
         self.open = true;
@@ -886,8 +914,13 @@ pub fn run(play: bool) {
     panel.win.setHasShadow(true);
     panel.pose.leaves = true;
 
-    // A click anywhere else closes the panel.
-    let outside = RcBlock::new(|_: NonNull<NSEvent>| { with(|a| a.close_panel()); });
+    // A click anywhere else closes the panel. One on the icon is left to the icon: closing on the way down would have
+    // it open again on the way up.
+    let outside = RcBlock::new(|_: NonNull<NSEvent>| { with(|a| {
+        let (p, icon) = (NSEvent::mouseLocation(), icon_window(&a.mac.item).map(|w| w.frame()));
+        let on_icon = icon.is_some_and(|i| (i.origin.x..=i.origin.x + i.size.width).contains(&p.x) && (i.origin.y..=i.origin.y + i.size.height).contains(&p.y));
+        if !on_icon { a.close_panel(); }
+    }); });
     let monitor = NSEvent::addGlobalMonitorForEventsMatchingMask_handler(NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown, &outside);
 
     let first = !play && !config_path().exists();
@@ -897,6 +930,7 @@ pub fn run(play: bool) {
     let mut a = App { c, mac, panel, hub: hub.clone(), open: false, closed_at: -1.0, dirty: first, devices: 0, displays: 0, pages: [false; 2], last_touch: 0.0, beat: 0, welcome: first || play, last_sent: 0.0, last_fast: 0.0, dressed: None, drawn: String::new(), front: Default::default(), _monitor: monitor };
     a.devices = sys::start_trackpads(|f| { with(|a| a.on_frame(f)); });
     APP.set(Some(a));
+    app.setDelegate(Some(ProtocolObject::from_ref(&*hub)));
 
     unsafe {
         NSWorkspace::sharedWorkspace().notificationCenter().addObserver_selector_name_object(&hub, sel!(woke:), Some(NSWorkspaceDidWakeNotification), None);
