@@ -183,16 +183,13 @@ pub fn go() {
     let after = window();
     let moved = matches!((before, after), (Some(b), Some(a)) if a.x > b.x + 50.0 && a.w < 500.0);
     say("Bottom edge moves the window", moved, format!("{before:?} to {after:?}"));
-    let seen = std::thread::spawn(|| {
-        sys::prompt();
-        let mut at: Vec<i32> = vec![];
-        for _ in 0..240 { if let Some(w) = window() { at.push(w.x as i32); } wait(8); }
-        at.dedup();
-        at.len()
-    });
+    *sys::GLIDE.lock().unwrap() = (0, 0);
     wheel(find("snapback"), None);
-    let places = seen.join().unwrap_or(0);
-    say("And glides there", crate::mac::still() || places > 5, format!("seen at {places} places{}", if crate::mac::still() { ", with Reduce motion on" } else { "" }));
+    wait(1500);
+    // Rim counts the steps itself: asking the app where its window is would slow down the glide being measured.
+    let (steps, slowest) = *sys::GLIDE.lock().unwrap();
+    let cut = steps > 1 && slowest > sys::TOO_SLOW;
+    say("And glides there", crate::mac::still() || steps > 5 || cut, format!("{steps} steps, the slowest {slowest} ms{}", if cut { ", so the rest was skipped" } else if crate::mac::still() { ", with Reduce motion on" } else { "" }));
     if let (Some(w), Some(f)) = (NSWorkspace::sharedWorkspace().frontmostApplication().and_then(|a| Window::front(a.processIdentifier())), window()) {
         let t = sys::now();
         for i in 1..=5 { w.set_frame(Rect { w: f.w + i as f64, ..f }); }

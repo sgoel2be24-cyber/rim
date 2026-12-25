@@ -99,7 +99,7 @@ impl Controller {
 
     /// True right after a tap somewhere that has a job: that tap was for Rim, not for whatever is under the pointer.
     pub fn owns_click(&self, t: f64) -> bool {
-        self.cfg.on && self.engine.tapped.is_some_and(|(spot, at)| t - at < 0.5 && self.cfg.tap(spot) != "none")
+        self.cfg.on && self.engine.tapped.is_some_and(|(spot, at)| t - at < 0.5 && self.cfg.tap(spot) != "none" && self.engine.still_at(spot, &self.cfg))
     }
 
     fn handle(&mut self, e: Event, t: f64, p: &mut dyn Platform) {

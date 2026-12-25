@@ -888,6 +888,10 @@ impl Window {
 
 static GOAL: Mutex<Option<(Arc<Window>, Rect)>> = Mutex::new(None);
 static BUSY: AtomicBool = AtomicBool::new(false);
+/// How the last glide went: its steps, and the slowest of them in milliseconds.
+pub static GLIDE: Mutex<(u32, u128)> = Mutex::new((0, 0));
+/// How long an app may take over one step before the rest is skipped.
+pub const TOO_SLOW: u128 = 45;
 /// Finish any glide now, so a window is never measured halfway.
 pub fn land() {
     let Some((w, to)) = GOAL.lock().unwrap().take() else { return };
@@ -908,6 +912,7 @@ pub fn carry(w: &Arc<Window>, to: Rect, glide: bool) -> bool {
     *goal = Some((w.clone(), to));
     if BUSY.swap(true, Relaxed) { return true; }
     drop(goal);
+    *GLIDE.lock().unwrap() = (1, 0);
     std::thread::spawn(move || {
         prompt();
         let mut last = Instant::now();
@@ -921,12 +926,13 @@ pub fn carry(w: &Arc<Window>, to: Rect, glide: bool) -> bool {
             at = part(at, to, 1.0 - (-dt * 20.0).exp());
             let far = [at.x - to.x, at.y - to.y, at.w - to.w, at.h - to.h].iter().fold(0.0f64, |m, d| m.max(d.abs()));
             // Some apps take a while to redraw at each size. For those, arriving beats gliding.
-            let done = far < 1.5 || took.as_millis() > 45;
+            let done = far < 1.5 || took.as_millis() > TOO_SLOW;
             if done { *goal = None; BUSY.store(false, Relaxed); }
             drop(goal);
             let start = Instant::now();
             w.set_frame(if done { to } else { at });
             took = start.elapsed();
+            { let mut g = GLIDE.lock().unwrap(); *g = (g.0 + 1, if done { g.1 } else { g.1.max(took.as_millis()) }); }
             if done { return; }
         }
     });

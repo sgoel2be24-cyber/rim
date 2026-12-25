@@ -323,3 +323,10 @@ fn edges() -> Rig { Rig::with(|c| c.edge_taps = ["copy", "paste", "none", "none"
     let said: Vec<_> = r.c.engine.log.iter().map(|l| l.split(": ").last().unwrap()).collect();
     assert_eq!(said, ["not on a spot", "first tap", "double tap", "right after a key", "pressed down", "held too long", "more than one finger"]);
 }
+#[test] fn a_click_elsewhere_after_an_edge_tap_is_yours() {
+    let mut r = edges(); r.tap(0.02, 0.5); assert!(r.c.owns_click(r.t));
+    r.touch(&[(0.02, 0.5)]); assert!(r.c.owns_click(r.t), "the second tap"); r.lift();
+    for at in [vec![(0.5, 0.5)], vec![(0.98, 0.5)], vec![(0.02, 0.5), (0.5, 0.5)]] {
+        r.wait(1.0); r.tap(0.02, 0.5); r.touch(&at); assert!(!r.c.owns_click(r.t), "{at:?}"); r.lift();
+    }
+}

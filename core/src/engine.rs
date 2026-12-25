@@ -126,6 +126,11 @@ impl Engine {
         Some(Spot::Edge(if x < wx && tall { Edge::Left } else if x > 1.0 - wx && tall { Edge::Right } else if y > 1.0 - w { Edge::Top } else if y < w { Edge::Bottom } else { return None }))
     }
 
+    /// No finger is down, or one that may be tapping there again. A click made anywhere else is not Rim's.
+    pub fn still_at(&self, spot: Spot, cfg: &Config) -> bool {
+        match self.state { State::Idle => true, State::Pending { tr, .. } => self.spot_at(tr.x0, tr.y0, cfg) == Some(spot), _ => false }
+    }
+
     /// A short touch has ended. Says what it was taken for.
     fn tap(&mut self, tr: Track, t: f64, mods: Mods, cfg: &Config, out: &mut Vec<Event>) -> &'static str {
         let last = self.last_tap.take().filter(|l| t - l.1 <= DOUBLE);
