@@ -106,6 +106,9 @@ pub struct Scene {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    /// Which new defaults these settings have already been offered. Missing means none.
+    #[serde(default)]
+    pub offered: u8,
     pub on: bool,
     /// The first layer applies everywhere; the rest belong to one app each.
     pub layers: Vec<Layer>,
@@ -139,9 +142,10 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
+            offered: 1,
             on: true,
             layers: vec![Layer::default()],
-            corners: ["none".into(), "mute".into(), "none".into(), "none".into()],
+            corners: ["none", "mute", "copy", "paste"].map(String::from),
             fan_corner: Some(Corner::Tl),
             fan: ["play", "snapback", "awake", "dark", "lock"].map(String::from).to_vec(),
             scenes: vec![
@@ -167,6 +171,11 @@ impl Config {
     /// Pull hand-edited or older files back into range instead of refusing them.
     pub fn sane(mut self) -> Self {
         let clamp = |v: f32, lo: f32, hi: f32, d: f32| if v.is_finite() { v.clamp(lo, hi) } else { d };
+        // Copy and paste arrived later. They go to corners that were free, once; taking them out again lasts.
+        if self.offered < 1 {
+            for (i, id) in [(2, "copy"), (3, "paste")] { if self.corners[i] == "none" { self.corners[i] = id.into(); } }
+            self.offered = 1;
+        }
         self.speed = clamp(self.speed, 0.5, 4.0, 1.5);
         self.width = clamp(self.width, 0.04, 0.2, 0.09);
         self.area = clamp(self.area, 0.25, 1.0, 1.0);

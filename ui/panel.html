@@ -165,7 +165,7 @@ function draw() {
   document.body.classList.toggle('off', !cfg().on);
   app.innerHTML = view === 'feel' ? feel() : `<header><button class="layer" data-do="menu" aria-expanded="${menu}"><span>${esc(cfg().layers[layer].name)}</span>${icon('down')}</button>
       <input type="checkbox" data-key="on" aria-label="Rim is on" ${cfg().on ? 'checked' : ''}></header>
-    ${menu ? layers() : pad() + (S.trusted ? '' : `<div class="note"><span>Windows, shortcuts, tracks and a still pointer need Accessibility access.</span><button class="go" data-do="trust">Allow</button></div>`) + `<div class="in" style="display:grid;gap:14px">${detail()}</div>`}
+    ${menu ? layers() : pad() + (S.trusted ? '' : `<div class="note"><span>Copy, paste, windows, shortcuts, tracks and a still pointer need Accessibility access.</span><button class="go" data-do="trust">Allow</button></div>`) + `<div class="in" style="display:grid;gap:14px">${detail()}</div>`}
     <footer><button class="round" data-do="feel" aria-label="Feel" title="Feel">${icon('sliders')}</button><button class="round" data-do="quit" aria-label="Quit Rim" title="Quit Rim">${icon('power')}</button></footer>`;
   bars.forEach(b => b.redraw()); dot.forEach(d => d.redraw()); mid();
   const t = document.getElementById('text'); if (t) { if (typed) t.value = typed; t.focus(); }

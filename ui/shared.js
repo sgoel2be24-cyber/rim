@@ -32,6 +32,8 @@ const P = {
   dark: '<path d="M19 14.2A7.4 7.4 0 1 1 9.8 5a5.9 5.9 0 0 0 9.2 9.2z"/>',
   lock: '<rect x="6" y="10.6" width="12" height="8.4" rx="2.4"/><path d="M8.8 10.6V8.2a3.2 3.2 0 0 1 6.4 0v2.4"/>',
   screenshot: '<path d="M5 8.6V7a2 2 0 0 1 2-2h1.6M15.4 5H17a2 2 0 0 1 2 2v1.6M19 15.4V17a2 2 0 0 1-2 2h-1.6M8.6 19H7a2 2 0 0 1-2-2v-1.6"/><circle cx="12" cy="12" r="2.6"/>',
+  copy: '<rect x="8.6" y="8.6" width="10.6" height="10.6" rx="2.6"/><path d="M15.4 5.6a2 2 0 0 0-1.8-1H7a2.4 2.4 0 0 0-2.4 2.4v6.6a2 2 0 0 0 1 1.8"/>',
+  paste: '<path d="M9 5.8H7.8a2 2 0 0 0-2 2v9.8a2 2 0 0 0 2 2h8.4a2 2 0 0 0 2-2V7.8a2 2 0 0 0-2-2H15"/><rect x="9" y="4.2" width="6" height="3.4" rx="1.4"/><path d="M9.2 12h5.6M9.2 15.4h3.6"/>',
   mission: '<rect x="4.4" y="5.4" width="6.6" height="5" rx="1.4"/><rect x="13" y="5.4" width="6.6" height="5" rx="1.4"/><rect x="7.6" y="13.4" width="8.8" height="5.4" rx="1.4"/>',
   desktop: '<rect x="4" y="5" width="16" height="11" rx="2.2"/><path d="M9 19.4h6"/>',
   scene: '<path d="M4.4 17.6 9 10.8l3.2 4.6 2.2-2.9 5.2 5.1z"/><circle cx="15.6" cy="7.6" r="1.9"/>',
@@ -48,7 +50,7 @@ const CONTROLS = { none: 'Nothing', volume: 'Volume', output: 'Output', mic: 'Mi
   timer: 'Focus timer', track: 'Tracks', seek: 'Seek', scroll: 'Scroll', window: 'Snap', windows: 'Windows', apps: 'Apps', spaces: 'Spaces',
   tabs: 'Tabs', history: 'Back', undo: 'Undo', zoom: 'Zoom' };
 const ACTIONS = { none: 'Nothing', mute: 'Mute', mic: 'Mute mic', output: 'Next output', play: 'Play, pause', previous: 'Previous', next: 'Next', snapback: 'Snap back',
-  scene: 'Next scene', timer: 'Timer', awake: 'Stay awake', dark: 'Dark mode', screenoff: 'Screen off', lock: 'Lock', screenshot: 'Screenshot', emoji: 'Emoji', mission: 'Mission Control', desktop: 'Desktop',
+  scene: 'Next scene', timer: 'Timer', awake: 'Stay awake', dark: 'Dark mode', screenoff: 'Screen off', lock: 'Lock', screenshot: 'Screenshot', emoji: 'Emoji', copy: 'Copy', paste: 'Paste', mission: 'Mission Control', desktop: 'Desktop',
   app: 'Open app…', shortcut: 'Shortcut…' };
 const LEVELS = ['volume', 'brightness', 'keylight', 'mic', 'warmth', 'dim'];
 const actionName = id => { const [k, v] = split(id); return v || ACTIONS[k] || id; };

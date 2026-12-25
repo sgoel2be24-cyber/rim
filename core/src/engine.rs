@@ -6,7 +6,15 @@ use crate::config::{Config, Control, Corner, Edge};
 pub struct Contact { pub id: i32, pub x: f32, pub y: f32 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Mods { pub function: bool, pub alt: bool, pub shift: bool }
+pub struct Mods {
+    pub function: bool,
+    pub alt: bool,
+    pub shift: bool,
+    /// A key went down a moment ago, so a touch in a corner is likely a palm.
+    pub typing: bool,
+    /// The trackpad is pressed down: a click, not a tap.
+    pub pressed: bool,
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -47,6 +55,8 @@ enum State {
 pub struct Engine {
     state: State,
     last_tap: Option<(Corner, f64)>,
+    /// Frames of this touch with the trackpad pressed down. One alone may be the click macOS makes of an earlier tap.
+    pressed: u8,
     /// The last quick tap in a corner, so the app can drop the click macOS makes of it.
     pub tapped: Option<(Corner, f64)>,
     /// Trackpad width divided by height.
@@ -56,7 +66,7 @@ pub struct Engine {
 }
 
 impl Default for Engine {
-    fn default() -> Self { Engine { state: State::Idle, last_tap: None, tapped: None, aspect: 1.6, mouse: false } }
+    fn default() -> Self { Engine { state: State::Idle, last_tap: None, pressed: 0, tapped: None, aspect: 1.6, mouse: false } }
 }
 
 impl Engine {
@@ -101,6 +111,7 @@ impl Engine {
         let mut out = vec![];
         if contacts.is_empty() {
             match self.state {
+                State::Pending { corner: Some(_), .. } if mods.typing || self.pressed > 1 => self.last_tap = None,
                 State::Pending { tr, corner: Some(c) } if t - tr.t0 <= TAP => {
                     self.tapped = Some((c, t));
                     match self.last_tap {
@@ -131,6 +142,8 @@ impl Engine {
             return out;
         }
         let c = contacts[0];
+        if matches!(self.state, State::Idle) { self.pressed = 0; }
+        self.pressed = self.pressed.saturating_add(mods.pressed as u8);
 
         match self.state {
             State::Dead => {}

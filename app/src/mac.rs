@@ -316,6 +316,13 @@ impl Platform for Mac {
             "output" => Some(sys::next_output(1).unwrap_or("No other output".into())),
             "screenoff" => spawn("/usr/bin/pmset", &["displaysleepnow"], "Screen off"),
             "emoji" => { sys::emoji(); Some("Emoji".into()) }
+            "copy" | "paste" if !sys::trusted() => Some("Needs Accessibility".into()),
+            "copy" | "paste" => {
+                // The open panel has the keyboard, but the text is in the app behind it.
+                let behind = NSApplication::sharedApplication(mtm()).keyWindow().and_then(|_| NSWorkspace::sharedWorkspace().frontmostApplication());
+                sys::edit(id == "paste", behind.map(|a| a.processIdentifier()));
+                Some(if id == "paste" { "Paste" } else { "Copy" }.into())
+            }
             "screenshot" => open(&["-a", "Screenshot"], "Screenshot"),
             "mission" => open(&["-a", "Mission Control"], "Mission Control"),
             "desktop" => spawn("/System/Applications/Mission Control.app/Contents/MacOS/Mission Control", &["1"], "Desktop"),

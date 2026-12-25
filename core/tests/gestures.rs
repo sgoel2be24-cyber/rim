@@ -78,7 +78,7 @@ const R: f32 = 0.98;
     assert_eq!(r.p.vol, v); assert_eq!(r.p.held, [true, false]);
 }
 #[test] fn fine_is_a_quarter() {
-    let mut r = Rig::new(); r.m = Mods { shift: true, alt: true, function: false };
+    let mut r = Rig::new(); r.m = Mods { shift: true, alt: true, ..Mods::default() };
     r.slide((R, 0.2), (R, 0.6)); assert!((r.p.vol - 0.6).abs() < 0.02, "{}", r.p.vol);
 }
 #[test] fn needs_the_key_when_asked() {
@@ -260,4 +260,24 @@ const R: f32 = 0.98;
 }
 #[test] fn scenes_from_before_warmth_still_load() {
     let s: Scene = serde_json::from_str(r#"{"name":"Old","volume":0.5,"brightness":null,"keylight":null}"#).unwrap(); assert_eq!(s.warmth, None);
+}
+#[test] fn bottom_corners_copy_and_paste() {
+    let mut r = Rig::new();
+    for (x, id) in [(0.03, "copy"), (0.97, "paste")] { r.tap(x, 0.05); r.tap(x, 0.05); assert_eq!(r.p.actions.last().unwrap(), id); r.wait(1.0); }
+    r.tap(0.03, 0.05); r.wait(0.05); r.tap(0.97, 0.05); r.wait(1.0); assert_eq!(r.p.actions.len(), 2, "one tap in each is not two in either");
+}
+#[test] fn palms_and_clicks_are_not_corner_taps() {
+    let mut r = Rig::new();
+    r.m.typing = true; r.tap(0.97, 0.05); r.tap(0.97, 0.05); assert!(r.p.actions.is_empty(), "typing");
+    r.m.typing = false; r.tap(0.97, 0.05); assert!(r.p.actions.is_empty(), "and it does not count towards the next");
+    r.wait(1.0); r.m.pressed = true; r.tap(0.97, 0.05); assert!(!r.c.owns_click(r.t), "a real click goes through"); r.tap(0.97, 0.05); assert!(r.p.actions.is_empty(), "clicking");
+    r.m.pressed = false; r.wait(1.0); r.tap(0.97, 0.05);
+    r.m.pressed = true; r.touch(&[(0.97, 0.05)]); r.m.pressed = false; r.tap(0.97, 0.05); assert_eq!(r.p.actions, ["paste"], "the click macOS made of the first tap");
+}
+#[test] fn copy_and_paste_are_offered_once() {
+    let load = |s: &str| serde_json::from_str::<Config>(s).unwrap().sane();
+    let c = load(r#"{"corners":["none","mute","none","none"]}"#); assert_eq!(c.corners, ["none", "mute", "copy", "paste"]);
+    let c = load(r#"{"corners":["none","mute","lock","none"]}"#); assert_eq!(c.corners, ["none", "mute", "lock", "paste"], "a corner in use is left alone");
+    let mut c = c; c.corners[3] = "none".into();
+    assert_eq!(load(&serde_json::to_string(&c).unwrap()).corners[3], "none", "and no means no");
 }

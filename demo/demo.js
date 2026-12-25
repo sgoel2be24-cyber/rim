@@ -49,6 +49,8 @@ const ON = {
     if (id === 'dark') { st.light = on; screen.classList.toggle('light', on); for (const f of ['fpanel', 'fhud']) post(f, 'theme', on ? 'light' : 'dark'); }
     if (id === 'awake') $('awake').hidden = !on;
     if (id === 'screenoff') $('lock').classList.add('on');
+    if (id === 'copy') st.clip = st.app === 'notes' ? WORDS[st.words - 1] : st.app === 'music' ? SONGS[st.song][0] : TABS[st.tab][0];
+    if (id === 'paste' && st.app === 'notes' && st.clip) { WORDS.splice(st.words, 0, st.clip); st.words++; }
     if (id === 'emoji' && st.app === 'notes') { WORDS.splice(st.words, 0, '🏔️'); st.words++; }
     if (id === 'lock') $('lock').classList.add('on');
     if (id === 'desktop' || id === 'mission') { screen.classList.add('gone'); setTimeout(() => screen.classList.remove('gone'), 1400); }

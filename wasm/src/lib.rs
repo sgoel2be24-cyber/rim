@@ -40,7 +40,7 @@ impl Platform for Mac {
             "dark" => if on { "Light" } else { "Dark" }, // the demo's desktop starts dark
             "awake" => if on { "Staying awake" } else { "Can sleep again" },
             "play" => "Play or pause", "next" => "Next", "previous" => "Previous", "lock" => "Locked", "screenshot" => "Screenshot",
-            "screenoff" => "Screen off", "emoji" => "Emoji", "mission" => "Mission Control", "desktop" => "Desktop",
+            "screenoff" => "Screen off", "emoji" => "Emoji", "copy" => "Copy", "paste" => "Paste", "mission" => "Mission Control", "desktop" => "Desktop",
             _ => id.split_once(':').map_or(id, |p| p.1),
         }.into())
     }
@@ -77,7 +77,7 @@ thread_local! {
                 let pts: Vec<Contact> = m["pts"].as_array().into_iter().flatten().map(|p| Contact {
                     id: p[0].as_i64().unwrap_or(0) as i32, x: p[1].as_f64().unwrap_or(0.0) as f32, y: p[2].as_f64().unwrap_or(0.0) as f32,
                 }).collect();
-                let mods = Mods { alt: m["alt"].as_bool().unwrap_or(false), shift: m["shift"].as_bool().unwrap_or(false), function: m["alt"].as_bool().unwrap_or(false) };
+                let mods = Mods { alt: m["alt"].as_bool().unwrap_or(false), shift: m["shift"].as_bool().unwrap_or(false), function: m["alt"].as_bool().unwrap_or(false), ..Mods::default() };
                 c.frame(&pts, t, mods, mac);
             }
             "tick" => c.tick(t, mac),

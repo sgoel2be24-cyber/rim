@@ -36,6 +36,8 @@ extern "C" {
     fn CGEventSetFlags(e: Ref, flags: u64);
     fn CGEventPost(tap: u32, e: Ref);
     fn CGEventSourceFlagsState(state: i32) -> u64;
+    fn CGEventSourceButtonState(state: i32, button: u32) -> bool;
+    fn CGEventSourceSecondsSinceLastEventType(state: i32, kind: u32) -> f64;
     fn CGEventTapCreate(tap: u32, place: u32, options: u32, mask: u64, cb: TapFn, info: Ref) -> Ref;
     fn CGEventTapEnable(port: Ref, on: bool);
     fn CGAssociateMouseAndMouseCursorPosition(on: u32) -> i32;
@@ -183,6 +185,12 @@ pub fn press_for(at: Point, right: bool, ms: u64) {
         std::thread::sleep(Duration::from_millis(if kind == 5 { 60 } else { ms }));
     }
 }
+/// The mouse button on its own, for a press that a finger on the trackpad is part of.
+pub fn button(at: Point, down: bool) {
+    let Some(make) = private!("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", "CGEventCreateMouseEvent", extern "C" fn(Ref, u32, Point, u32) -> Ref) else { return };
+    let e = make(std::ptr::null_mut(), if down { 1 } else { 2 }, at, 0);
+    if !e.is_null() { unsafe { CGEventPost(0, e); CFRelease(e); } }
+}
 pub fn escape() { key(53, 0); }
 
 extern "C" fn deliver(ctx: Ref) {
@@ -272,7 +280,10 @@ pub fn haptic(strength: u8) -> bool {
 
 pub fn mods() -> Mods {
     let f = unsafe { CGEventSourceFlagsState(0) };
-    Mods { shift: f & SHIFT != 0, alt: f & ALT != 0, function: f & FN != 0 }
+    // Rim presses keys of its own, for undo and the like. Those are not typing.
+    let (t, ago) = (now(), unsafe { CGEventSourceSecondsSinceLastEventType(1, 10) });
+    let typing = ago < 0.35 && (t - ago - f64::from_bits(PRESSED.load(Relaxed))).abs() > 0.05;
+    Mods { shift: f & SHIFT != 0, alt: f & ALT != 0, function: f & FN != 0, typing, pressed: unsafe { CGEventSourceButtonState(1, 0) } }
 }
 
 // ---------------------------------------------------------------- sound
@@ -615,7 +626,10 @@ const CMD: u64 = 0x10_0000;
 const FN: u64 = 0x80_0000;
 const PAD: u64 = 0x20_0000;
 
+/// When Rim itself last pressed a key.
+static PRESSED: AtomicU64 = AtomicU64::new(0);
 fn press(code: u16, flags: u64, down: bool) {
+    if down { PRESSED.store(now().to_bits(), Relaxed); }
     unsafe {
         let e = CGEventCreateKeyboardEvent(std::ptr::null_mut(), code, down);
         if e.is_null() { return; }
@@ -668,6 +682,24 @@ pub fn step(c: Control, dir: i32) {
         _ => {}
     }
 }
+/// ⌘C or ⌘V. With `to`, straight to that app, for when Rim's own panel has the keyboard.
+pub fn edit(paste: bool, to: Option<i32>) {
+    let code = if paste { key_for('v').unwrap_or(9) } else { key_for('c').unwrap_or(8) };
+    let direct = private!("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", "CGEventPostToPid", extern "C" fn(i32, Ref));
+    let (Some(pid), Some(post)) = (to, direct) else { return key(code, CMD) };
+    for down in [true, false] {
+        unsafe {
+            let e = CGEventCreateKeyboardEvent(std::ptr::null_mut(), code, down);
+            if e.is_null() { return; }
+            CGEventSetFlags(e, CMD);
+            post(pid, e);
+            CFRelease(e);
+        }
+    }
+}
+/// For the self-test: ⌘A, and a key that is not Rim's. F13 does nothing.
+pub fn select_all() { key(0, CMD) }
+pub fn stray_key() { key(105, 0); PRESSED.store(0, Relaxed); }
 /// The emoji picker: ⌃⌘Space.
 pub fn emoji() { key(49, CTRL | CMD) }
 /// Let go of anything [`step`] is still holding.

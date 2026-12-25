@@ -8,7 +8,7 @@ The edges of your trackpad, as glass sliders. A Mac menu bar app, inspired by [B
 - **Snap.** Slide to walk the front window from the left third, through full, to the right third. Snap back returns it.
 - **App layers.** Give an app its own edges. They switch as you switch apps.
 - **Fan.** Hold the top left corner and a glass fan opens. Slide to an action, lift to run it.
-- **Corners.** Double-tap a corner for one action, including opening an app or running a Shortcut.
+- **Corners.** Double-tap a corner for one action, including opening an app or running a Shortcut. To start with, bottom left copies, bottom right pastes and top right mutes. A palm while typing and a pressed-down click do not count as taps.
 - **Snap back.** Undo the last slide. For levels, again to redo it.
 - **Scenes.** Save volume, brightness, key light and warmth together. They fade in. Right-click one to remove it.
 - **Focus timer.** Drag the top edge to set minutes. The menu bar counts down.
@@ -28,7 +28,7 @@ xattr -dr com.apple.quarantine /Applications/Rim.app
 open /Applications/Rim.app
 ```
 
-Volume, output, brightness, extra dim, warmth, key light, mic, scenes and the timer work straight away. Windows, shortcuts, tracks, seeking, scrolling and a still pointer need Accessibility access; the panel asks for it. macOS ties that permission to the exact build, so after replacing the app with a new build, remove Rim from the Accessibility list and allow it again.
+Volume, output, brightness, extra dim, warmth, key light, mic, scenes and the timer work straight away. Copy, paste, windows, shortcuts, tracks, seeking, scrolling and a still pointer need Accessibility access; the panel asks for it. macOS ties that permission to the exact build, so after replacing the app with a new build, remove Rim from the Accessibility list and allow it again.
 
 Needs macOS 13 or later. Liquid Glass needs macOS 26; before that Rim uses the system blur.
 

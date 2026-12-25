@@ -138,6 +138,13 @@ pub fn go() {
     say("Top right double tap mutes", volume() == 0.0, format!("{loud:.2} to {:.2}", volume()));
     double_tap((0.96, 0.96));
     say("And again brings it back", (volume() - loud).abs() < 0.02, format!("{:.2}", volume()));
+    sys::stray_key();
+    double_tap((0.96, 0.96));
+    say("Not right after a key", (volume() - loud).abs() < 0.02, format!("{:.2}", volume()));
+    let at = Point { x: 200.0, y: 300.0 };
+    for _ in 0..2 { touch(Some((0.96, 0.96))); sys::button(at, true); rest((0.96, 0.96), 60); sys::button(at, false); rest((0.96, 0.96), 20); touch(None); wait(70); }
+    wait(700);
+    say("Nor when the corner is clicked", (volume() - loud).abs() < 0.02, format!("{:.2}", volume()));
     sys::set_level(Control::Volume, was);
 
     let (outputs, first) = (sys::output_names(), sys::output_name());
@@ -211,8 +218,32 @@ pub fn go() {
         say("The panel is open", shown() == Some(true), format!("{panel:?}"));
         sys::click(outside, false);
         say("A click outside closes it", shown() == Some(false), String::new());
+        // Only when asked, because it writes in the document in front.
+        let text = std::env::args().any(|a| a == "text");
+        let (copy, paste) = ((0.04, 0.05), (0.96, 0.05));
+        let board = || Command::new("/usr/bin/pbpaste").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+        let fill = |s: &str| { let _ = Command::new("/bin/sh").args(["-c", &format!("printf '{s}' | /usr/bin/pbcopy")]).status(); };
+        if text {
+            fill("before");
+            sys::select_all();
+            wait(500);
+            double_tap(copy);
+            say("Bottom left double tap copies", board().starts_with("# Rim"), format!("{:?}", board().lines().next()));
+            fill("Rim was here");
+            double_tap(paste);
+            fill("before");
+            sys::select_all();
+            wait(500);
+            double_tap(copy);
+            say("Bottom right double tap pastes", board() == "Rim was here", format!("{:?}", board().lines().next()));
+            fill("before");
+        }
         sys::click(on_icon, false);
         say("The icon opens it", shown() == Some(true), String::new());
+        if text {
+            double_tap(copy);
+            say("Copying works with the panel open", board() == "Rim was here", format!("{:?}", board().lines().next()));
+        }
         sys::click(on_icon, false);
         say("The icon closes it", shown() == Some(false), String::new());
         sys::click(on_icon, false);
