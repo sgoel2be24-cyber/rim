@@ -272,7 +272,7 @@ const R: f32 = 0.98;
     r.m.typing = false; r.tap(0.97, 0.05); assert!(r.p.actions.is_empty(), "and it does not count towards the next");
     r.wait(1.0); r.m.pressed = true; r.tap(0.97, 0.05); assert!(!r.c.owns_click(r.t), "a real click goes through"); r.tap(0.97, 0.05); assert!(r.p.actions.is_empty(), "clicking");
     r.m.pressed = false; r.wait(1.0); r.tap(0.97, 0.05);
-    r.m.pressed = true; r.touch(&[(0.97, 0.05)]); r.m.pressed = false; r.tap(0.97, 0.05); assert_eq!(r.p.actions, ["paste"], "the click macOS made of the first tap");
+    r.m.pressed = true; r.tap(0.97, 0.05); assert_eq!(r.p.actions, ["paste"], "the click macOS made of the first tap");
 }
 #[test] fn copy_and_paste_are_offered_once() {
     let load = |s: &str| serde_json::from_str::<Config>(s).unwrap().sane();
@@ -298,4 +298,28 @@ const R: f32 = 0.98;
     let v = r.p.vol; r.slide((R, 0.3), (R, 0.6)); assert!(r.p.vol > v); assert_eq!(r.p.actions.len(), 4, "a slide is still a slide");
     let mut r = Rig::new(); r.tap(0.02, 0.5); assert!(!r.c.owns_click(r.t), "without a job, the click goes through"); r.tap(0.02, 0.5); assert!(r.p.actions.is_empty());
     let mut r = Rig::with(|c| c.edge_taps[1] = "paste".into()); r.tap(0.5, 0.5); r.tap(0.5, 0.5); assert!(r.p.actions.is_empty(), "nor in the middle");
+}
+/// Taps the way fingers make them: not at the very rim, and rolling a little.
+fn edges() -> Rig { Rig::with(|c| c.edge_taps = ["copy", "paste", "none", "none"].map(String::from)) }
+#[test] fn edge_taps_land_a_centimetre_in() {
+    for x in [0.01, 0.04, 0.06, 0.075] {
+        let mut r = edges(); r.tap(x, 0.5); r.tap(x, 0.5); r.tap(1.0 - x, 0.4); r.tap(1.0 - x, 0.4); assert_eq!(r.p.actions, ["copy", "paste"], "{x}");
+    }
+    let mut r = edges(); r.tap(0.12, 0.5); r.tap(0.12, 0.5); assert!(r.p.actions.is_empty(), "but not further");
+    let mut r = edges(); r.slide((0.93, 0.3), (0.93, 0.7)); assert_eq!(r.p.vol, 0.5, "and slides start where they did");
+}
+#[test] fn a_rolling_finger_still_taps() {
+    for (dx, dy) in [(0.02, 0.0), (0.0, 0.035), (0.014, 0.025), (0.0, -0.03)] {
+        let mut r = edges();
+        for _ in 0..2 { for f in 0..8 { let k = f as f32 / 7.0; r.touch(&[(0.98 - dx * k, 0.5 + dy * k)]); } r.lift(); }
+        assert_eq!(r.p.actions, ["paste"], "{dx} {dy}"); assert!((r.p.vol - 0.5).abs() < 1e-4, "the level is put back: {}", r.p.vol); assert_eq!(r.p.held.iter().filter(|h| **h).count(), r.p.held.iter().filter(|h| !**h).count());
+    }
+    let mut r = edges(); r.slide((R, 0.5), (R, 0.53)); assert!(r.p.vol > 0.5, "a slow small slide is still a slide");
+    let mut r = Rig::new(); for f in 0..8 { r.touch(&[(R, 0.5 + 0.005 * f as f32)]); } r.lift(); assert!(r.p.vol > 0.5, "and a quick one, where taps have no job");
+}
+#[test] fn the_log_says_why() {
+    let mut r = edges(); r.tap(0.12, 0.5); r.tap(0.02, 0.5); r.tap(0.02, 0.5); r.wait(1.0); r.m.typing = true; r.tap(0.02, 0.5); r.m.typing = false; r.m.pressed = true; r.tap(0.02, 0.5); r.m.pressed = false;
+    for _ in 0..30 { r.touch(&[(0.02, 0.5)]); } r.lift(); r.touch(&[(0.02, 0.5), (0.4, 0.5)]); r.lift(); r.tap(0.5, 0.5);
+    let said: Vec<_> = r.c.engine.log.iter().map(|l| l.split(": ").last().unwrap()).collect();
+    assert_eq!(said, ["not on a spot", "first tap", "double tap", "right after a key", "pressed down", "held too long", "more than one finger"]);
 }

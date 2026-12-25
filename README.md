@@ -46,7 +46,7 @@ In the panel, open Feel and choose Copy a health check. If the app will not open
 /Applications/Rim.app/Contents/MacOS/Rim --check
 ```
 
-It reads each level and writes the same value back, and lists what this Mac allows. The one from the panel also says how evenly the last slide was drawn. Crashes are noted in `~/Library/Logs/Rim.log`.
+It reads each level and writes the same value back, and lists what this Mac allows. The one from the panel also says how evenly the last slide was drawn, and what became of the latest taps near the rim. It holds no text you copied and no names of apps you use, other than any you picked for a tap. Crashes are noted in `~/Library/Logs/Rim.log`.
 
 If the panel looks solid instead of like glass, turn off Reduce transparency in System Settings, Accessibility, Display.
 

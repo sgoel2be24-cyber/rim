@@ -264,7 +264,8 @@ fn glass_view(m: MainThreadMarker, rect: NSRect) -> Retained<NSView> {
 }
 
 /// Everything the controller asks of the Mac.
-struct Mac { hud: Surface, item: Retained<NSStatusItem>, awake: Option<Child>, scroll_rest: f32, hud_kind: String, moving: Option<(Arc<sys::Window>, sys::Rect, sys::Rect)> }
+struct Mac { /// The clipboard's count when ⌘C was sent, and when that was.
+    copying: Option<(isize, f64)>, edits: Vec<String>, hud: Surface, item: Retained<NSStatusItem>, awake: Option<Child>, scroll_rest: f32, hud_kind: String, moving: Option<(Arc<sys::Window>, sys::Rect, sys::Rect)> }
 
 impl Platform for Mac {
     fn get(&mut self, c: Control) -> Option<f32> { sys::get_level(c) }
@@ -316,8 +317,10 @@ impl Platform for Mac {
             "output" => Some(sys::next_output(1).unwrap_or("No other output".into())),
             "screenoff" => spawn("/usr/bin/pmset", &["displaysleepnow"], "Screen off"),
             "emoji" => { sys::emoji(); Some("Emoji".into()) }
-            "copy" | "paste" if !sys::trusted() => Some("Needs Accessibility".into()),
+            "copy" | "paste" if !sys::trusted() => { self.edits.push(format!("{id}, but no Accessibility access")); Some("Needs Accessibility".into()) }
             "copy" | "paste" => {
+                if self.edits.len() > 8 { self.edits.clear(); }
+                if id == "copy" { self.copying = Some((NSPasteboard::generalPasteboard().changeCount(), sys::now())); } else { self.edits.push("paste sent".into()); }
                 // The open panel has the keyboard, but the text is in the app behind it.
                 let behind = NSApplication::sharedApplication(mtm()).keyWindow().and_then(|_| NSWorkspace::sharedWorkspace().frontmostApplication());
                 sys::edit(id == "paste", behind.map(|a| a.processIdentifier()));
@@ -555,6 +558,11 @@ fn login_service() -> Option<Retained<AnyObject>> {
     unsafe { msg_send![AnyClass::get(c"SMAppService")?, mainAppService] }
 }
 
+fn trackpad_setting(name: &str) -> &'static str {
+    let on = [ns_string!("com.apple.AppleMultitouchTrackpad"), ns_string!("com.apple.driver.AppleBluetoothMultitouch.trackpad")].into_iter()
+        .filter_map(|d| NSUserDefaults::initWithSuiteName(NSUserDefaults::alloc(), Some(d))).any(|u| u.integerForKey(&NSString::from_str(name)) != 0);
+    if on { "on" } else { "off" }
+}
 fn icon_window(item: &NSStatusItem) -> Option<Retained<NSWindow>> { item.button(mtm())?.window() }
 
 /// macOS says so in the event that starts the app.
@@ -582,8 +590,11 @@ impl App {
         }
         if !self.c.sliding() { self.c.engine.aspect = f.aspect; self.c.engine.mouse = f.mouse; }
         self.c.frame(&f.contacts, f.time, sys::mods(), &mut self.mac);
-        if f.contacts.is_empty() && self.c.owns_click(f.time) { sys::drop_clicks_until(f.time + 0.3); }
-        if !f.contacts.is_empty() { sys::drop_clicks_until(0.0); }
+        // With tap to click, macOS clicks for each tap, sometimes only once the next has begun. In a place with a job
+        // that click would take the selection away just before it is copied.
+        let ours = self.c.owns_click(f.time);
+        if f.contacts.is_empty() && ours { sys::drop_clicks_until(f.time + 0.35); }
+        if !f.contacts.is_empty() && !ours { sys::drop_clicks_until(0.0); }
         if let (true, Some((c, v))) = (self.open, self.c.live()) {
             // Only what is changing, and what it was just set to: asking the Mac for every level takes too long here.
             self.panel.js("levels", &if c == Control::Timer { json!({"timer": v * 60.0}) } else { json!({serde_json::to_value(c).unwrap().as_str().unwrap(): v}) });
@@ -599,11 +610,12 @@ impl App {
         }
     }
 
-    fn busy(&self) -> bool { self.c.busy() || self.mac.hud.moving() || self.panel.moving() }
+    fn busy(&self) -> bool { self.c.busy() || self.mac.hud.moving() || self.panel.moving() || self.mac.copying.is_some() }
     fn fast(&mut self) -> bool {
         let t = sys::now();
         let dt = t - std::mem::replace(&mut self.last_fast, t);
         self.c.tick(t, &mut self.mac);
+        self.see_copy(t);
         self.mac.hud.tick(dt);
         self.panel.tick(dt);
         if self.open && self.c.fading() && t - self.last_sent > 0.03 { self.last_sent = t; self.send_levels(); }
@@ -616,6 +628,15 @@ impl App {
         if self.dressed.as_ref() == Some(&c) { return; }
         for s in [&self.mac.hud, &self.panel] { s.js("accent", &json!(c)); }
         self.dressed = Some(c);
+    }
+
+    /// ⌘C says nothing when there was nothing to copy, so look whether the clipboard changed.
+    fn see_copy(&mut self, t: f64) {
+        let Some((count, _)) = self.mac.copying.filter(|(_, at)| t - at > 0.6) else { return };
+        self.mac.copying = None;
+        let changed = NSPasteboard::generalPasteboard().changeCount() != count;
+        self.mac.edits.push(if changed { "copied" } else { "copy, but the clipboard did not change" }.into());
+        if !changed { self.c.toast(&mut self.mac, t, "copy", "Nothing copied"); }
     }
 
     fn slow(&mut self) {
@@ -667,6 +688,11 @@ impl App {
         lines.push(format!("ok   Last slide: {}", if self.drawn.is_empty() { "none yet" } else { &self.drawn }));
         lines.push(format!("{} Panel and HUD pages", if self.pages == [true; 2] { "ok  " } else { "FAIL" }));
         lines.push(format!("     Double taps: corners {:?}, edges {:?}", self.c.cfg.corners, self.c.cfg.edge_taps));
+        lines.push(format!("     Tap to click {}, dragging {}, on {}, only while holding {:?}, edge {:.2}, area {:.2}", trackpad_setting("Clicking"), trackpad_setting("Dragging"), self.c.cfg.on, self.c.cfg.require, self.c.cfg.width, self.c.cfg.area));
+        lines.push(format!("     Copy and paste: {}", if self.mac.edits.is_empty() { "not used yet".into() } else { self.mac.edits.join("; ") }));
+        lines.push("     Latest touches near the rim, from the bottom left:".into());
+        if self.c.engine.log.is_empty() { lines.push("       none".into()); }
+        for l in &self.c.engine.log { lines.push(format!("       {l}")); }
         let icon = icon_window(&self.mac.item);
         let seen = icon.as_ref().is_some_and(|w| w.screen().is_some() && w.occlusionState().contains(NSWindowOcclusionState::Visible));
         lines.push(format!("{} Menu bar icon: {:?}", if seen { "ok  " } else { "FAIL" }, icon.map(|w| w.frame())));
@@ -939,7 +965,7 @@ pub fn run(play: bool) {
     let first = !play && !config_path().exists();
     let c = Controller::new(if play { crate::play::config() } else { load_config() });
     sys::MOUSE.store(c.cfg.mouse, std::sync::atomic::Ordering::Relaxed);
-    let mac = Mac { hud, item, awake: None, scroll_rest: 0.0, hud_kind: "hide".into(), moving: None };
+    let mac = Mac { copying: None, edits: vec![], hud, item, awake: None, scroll_rest: 0.0, hud_kind: "hide".into(), moving: None };
     let mut a = App { c, mac, panel, hub: hub.clone(), open: false, closed_at: -1.0, dirty: first, devices: 0, displays: 0, pages: [false; 2], last_touch: 0.0, beat: 0, welcome: first || play, last_sent: 0.0, last_fast: 0.0, dressed: None, drawn: String::new(), front: Default::default(), _monitor: monitor };
     a.devices = sys::start_trackpads(|f| { with(|a| a.on_frame(f)); });
     APP.set(Some(a));

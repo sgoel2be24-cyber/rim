@@ -99,7 +99,7 @@ impl Controller {
 
     /// True right after a tap somewhere that has a job: that tap was for Rim, not for whatever is under the pointer.
     pub fn owns_click(&self, t: f64) -> bool {
-        self.cfg.on && self.engine.tapped.is_some_and(|(spot, at)| t - at < 0.45 && self.cfg.tap(spot) != "none")
+        self.cfg.on && self.engine.tapped.is_some_and(|(spot, at)| t - at < 0.5 && self.cfg.tap(spot) != "none")
     }
 
     fn handle(&mut self, e: Event, t: f64, p: &mut dyn Platform) {
@@ -185,6 +185,14 @@ impl Controller {
                     }
                     _ => {}
                 }
+            }
+            Event::SlideDrop { control } => {
+                if self.cfg.hold_pointer { p.pointer(false); }
+                if self.slide.take().is_none() { return; }
+                if let Some((c, v)) = self.before.take() { if c == control { p.set(c, v); } }
+                p.end(control);
+                self.hud_until = None;
+                p.hud(json!({"kind": "hide"}));
             }
             Event::DoubleTap(spot) => {
                 let id = self.cfg.tap(spot).to_string();
@@ -340,7 +348,7 @@ impl Controller {
         p.hud(msg);
     }
 
-    fn toast(&mut self, p: &mut dyn Platform, t: f64, icon: &str, text: &str) {
+    pub fn toast(&mut self, p: &mut dyn Platform, t: f64, icon: &str, text: &str) {
         self.show(p, t, json!({"kind": "toast", "icon": icon, "text": text}));
         if self.hud_until.is_some() { self.hud_until = Some(t + 1.3); }
     }

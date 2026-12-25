@@ -26,6 +26,8 @@ pub enum Event {
     /// Velocity in sweeps per second at the moment of lifting.
     SlideEnd { edge: Edge, control: Control, velocity: f32 },
     DoubleTap(Spot),
+    /// What began as a slide was only a finger rolling in a tap. Put things back.
+    SlideDrop { control: Control },
     FanOpen(Corner),
     /// The slice the finger points at, or None while it is still in the corner.
     FanAim(Option<usize>),
@@ -35,7 +37,9 @@ pub enum Event {
 const MOVE: f32 = 0.022; // travel before a touch becomes a slide
 const CORNER: f32 = 0.16; // corner size, share of height
 const TAP: f64 = 0.24;
-const DOUBLE: f64 = 0.38;
+const DOUBLE: f64 = 0.45; // from the end of one tap to the end of the next
+const TAP_EDGE: f32 = 0.13; // a fingertip's middle lands further in than a slide starts, about a centimetre
+const TAP_MOVE: f32 = 0.045; // a finger rolls a little as it lands and lifts
 const HOLD: f64 = 0.36;
 const DEAD: f32 = 0.12; // closer than this points at nothing
 
@@ -47,7 +51,7 @@ enum State {
     Idle,
     /// Not ours: wait for every finger to lift.
     Dead,
-    Pending { tr: Track, corner: Option<Corner> },
+    Pending { tr: Track, corner: Option<Corner>, slides: bool },
     Slide { tr: Track, edge: Edge, control: Control, acc: f32, vel: f32, fired: bool },
     Fan { tr: Track, aim: Option<usize> },
 }
@@ -58,6 +62,12 @@ pub struct Engine {
     last_tap: Option<(Spot, f64, f32, f32)>,
     /// Frames of this touch with the trackpad pressed down. One alone may be the click macOS makes of an earlier tap.
     pressed: u8,
+    /// The furthest this touch has been from where it landed, and whether another finger joined.
+    far: f32,
+    many: bool,
+    landed: Option<(f32, f32, f64)>,
+    /// What became of the latest short touches near the rim, for the health check.
+    pub log: Vec<String>,
     /// The last quick tap in a corner or on an edge, so the app can drop the click macOS makes of it.
     pub tapped: Option<(Spot, f64)>,
     /// Trackpad width divided by height.
@@ -67,7 +77,7 @@ pub struct Engine {
 }
 
 impl Default for Engine {
-    fn default() -> Self { Engine { state: State::Idle, last_tap: None, pressed: 0, tapped: None, aspect: 1.6, mouse: false } }
+    fn default() -> Self { Engine { state: State::Idle, last_tap: None, pressed: 0, far: 0.0, many: false, landed: None, log: vec![], tapped: None, aspect: 1.6, mouse: false } }
 }
 
 impl Engine {
@@ -107,33 +117,60 @@ impl Engine {
         else if tr.y0 > 1.0 - wy { Some(Edge::Top) } else if tr.y0 < wy { Some(Edge::Bottom) } else { None }
     }
 
+    /// Where a tap counts as being. Wider than where a slide can start.
+    fn spot_at(&self, x: f32, y: f32, cfg: &Config) -> Option<Spot> {
+        if self.mouse { return None; }
+        if let Some(c) = self.corner_at(x, y) { return Some(Spot::Corner(c)); }
+        let (w, tall) = (cfg.width.max(TAP_EDGE), y <= cfg.area);
+        let wx = w / self.aspect;
+        Some(Spot::Edge(if x < wx && tall { Edge::Left } else if x > 1.0 - wx && tall { Edge::Right } else if y > 1.0 - w { Edge::Top } else if y < w { Edge::Bottom } else { return None }))
+    }
+
+    /// A short touch has ended. Says what it was taken for.
+    fn tap(&mut self, tr: Track, t: f64, mods: Mods, cfg: &Config, out: &mut Vec<Event>) -> &'static str {
+        let last = self.last_tap.take().filter(|l| t - l.1 <= DOUBLE);
+        let Some(spot) = self.spot_at(tr.x0, tr.y0, cfg) else { return "not on a spot" };
+        if mods.typing { return "right after a key"; }
+        // With tap to click, the click macOS makes of the first tap can arrive during the second.
+        if self.pressed > 1 && last.is_none() { return "pressed down"; }
+        if t - tr.t0 > TAP { return "held too long"; }
+        self.tapped = Some((spot, t));
+        match last {
+            // Both in one place: an edge is long, and two hands can touch it.
+            Some((s, _, x, y)) if s == spot && ((tr.x0 - x) * self.aspect).hypot(tr.y0 - y) < 0.25 => { out.push(Event::DoubleTap(spot)); "double tap" }
+            _ => { self.last_tap = Some((spot, t, tr.x0, tr.y0)); "first tap" }
+        }
+    }
+
     /// Feed one frame. While fingers rest on the pad, frames must keep coming: holds depend on it.
     pub fn frame(&mut self, contacts: &[Contact], t: f64, mods: Mods, cfg: &Config, edges: &[Control; 4]) -> Vec<Event> {
         let mut out = vec![];
         if contacts.is_empty() {
-            match self.state {
-                State::Pending { .. } if mods.typing || self.pressed > 1 || self.mouse => self.last_tap = None,
-                State::Pending { tr, corner } if t - tr.t0 <= TAP => {
-                    let edge = || self.edge_for(&tr, true, cfg).or_else(|| self.edge_for(&tr, false, cfg));
-                    if let Some(spot) = corner.map(Spot::Corner).or_else(|| edge().map(Spot::Edge)) {
-                        self.tapped = Some((spot, t));
-                        match self.last_tap {
-                            // Both in one place: an edge is long, and two hands can touch it.
-                            Some((s, lt, x, y)) if s == spot && t - lt <= DOUBLE && ((tr.x0 - x) * self.aspect).hypot(tr.y0 - y) < 0.25 => {
-                                self.last_tap = None;
-                                out.push(Event::DoubleTap(spot));
-                            }
-                            _ => self.last_tap = Some((spot, t, tr.x0, tr.y0)),
-                        }
+            let said = match self.state {
+                State::Pending { tr, .. } => self.tap(tr, t, mods, cfg, &mut out),
+                State::Slide { edge, control, vel, tr, fired, .. } => {
+                    let job = self.spot_at(tr.x0, tr.y0, cfg).is_some_and(|s| cfg.tap(s) != "none");
+                    if job && !fired && t - tr.t0 <= TAP && self.far <= TAP_MOVE {
+                        out.push(Event::SlideDrop { control });
+                        self.tap(tr, t, mods, cfg, &mut out)
+                    } else {
+                        // A finger that stopped before lifting did not flick.
+                        let velocity = if t - tr.t > 0.06 { 0.0 } else { vel };
+                        out.push(Event::SlideEnd { edge, control, velocity });
+                        "a slide"
                     }
                 }
-                State::Slide { edge, control, vel, tr, .. } => {
-                    // A finger that stopped before lifting did not flick.
-                    let velocity = if t - tr.t > 0.06 { 0.0 } else { vel };
-                    out.push(Event::SlideEnd { edge, control, velocity });
+                State::Fan { aim, .. } => { out.push(Event::FanClose(aim)); "the fan" }
+                _ if self.many => "more than one finger",
+                _ if self.far > MOVE => "moved too far",
+                _ => "not on a spot",
+            };
+            if let Some((x, y, t0)) = self.landed.take() {
+                let near = x.min(1.0 - x) * self.aspect < 0.25 || y.min(1.0 - y) < 0.25;
+                if near && t - t0 < 0.6 {
+                    if self.log.len() >= 12 { self.log.remove(0); }
+                    self.log.push(format!("{x:.3} {y:.3}, {:.0} ms, moved {:.3}, pressed {}: {said}", (t - t0) * 1000.0, self.far, self.pressed));
                 }
-                State::Fan { aim, .. } => out.push(Event::FanClose(aim)),
-                _ => {}
             }
             self.state = State::Idle;
             return out;
@@ -142,12 +179,15 @@ impl Engine {
         // A second finger means scrolling, pinching or typing with a palm down.
         if contacts.len() > 1 {
             self.last_tap = None;
+            self.many = true;
+            if self.landed.is_none() { self.landed = Some((contacts[0].x, contacts[0].y, t)); }
             out = self.cancel();
             self.state = State::Dead;
             return out;
         }
         let c = contacts[0];
-        if matches!(self.state, State::Idle) { self.pressed = 0; }
+        if matches!(self.state, State::Idle) { (self.pressed, self.far, self.many, self.landed) = (0, 0.0, false, Some((c.x, c.y, t))); }
+        if let Some((x, y, _)) = self.landed { self.far = self.far.max(((c.x - x) * self.aspect).hypot(c.y - y)); }
         self.pressed = self.pressed.saturating_add(mods.pressed as u8);
 
         match self.state {
@@ -157,14 +197,16 @@ impl Engine {
                 let corner = self.corner_at(c.x, c.y);
                 let near = self.edge_for(&tr, true, cfg).is_some() || self.edge_for(&tr, false, cfg).is_some();
                 let held = match cfg.require.as_str() { "fn" => mods.function, "alt" => mods.alt, _ => true };
-                self.state = if cfg.on && held && (corner.is_some() || near) { State::Pending { tr, corner } } else { State::Dead };
+                let job = self.spot_at(c.x, c.y, cfg).is_some_and(|s| cfg.tap(s) != "none");
+                self.state = if cfg.on && held && (corner.is_some() || near || job) { State::Pending { tr, corner, slides: true } } else { State::Dead };
             }
             State::Pending { tr, .. } | State::Slide { tr, .. } | State::Fan { tr, .. } if tr.id != c.id => {
                 out = self.cancel();
             }
-            State::Pending { mut tr, corner } => {
+            State::Pending { mut tr, corner, slides } => {
                 let (dx, dy) = ((c.x - tr.x0) * self.aspect, c.y - tr.y0);
-                if dx.hypot(dy) > MOVE {
+                if !slides { if self.far > TAP_MOVE { self.state = State::Dead; } }
+                else if dx.hypot(dy) > MOVE {
                     let vertical = dy.abs() > dx.abs();
                     let straight = dy.abs().max(dx.abs()) > 1.4 * dy.abs().min(dx.abs());
                     let edge = self.edge_for(&tr, vertical, cfg).filter(|e| straight && edges[e.index()] != Control::None);
@@ -175,7 +217,8 @@ impl Engine {
                             (tr.x, tr.y, tr.t) = (c.x, c.y, t);
                             State::Slide { tr, edge, control, acc: 0.0, vel: 0.0, fired: false }
                         }
-                        None => State::Dead,
+                        // Not a slide, but maybe still a tap.
+                        None => State::Pending { tr, corner, slides: false },
                     };
                 } else if corner.is_some() && corner == cfg.fan_corner && t - tr.t0 >= HOLD {
                     self.last_tap = None;

@@ -254,6 +254,21 @@ pub fn go() {
             wait(500);
             double_tap((0.02, 0.5));
             say("Right and left edge paste and copy", board() == "On the edges too", format!("{:?}", board().lines().next()));
+            // Tap to click: macOS clicks for the first tap while the second is already down.
+            fill("before");
+            sys::select_all();
+            wait(500);
+            let (rim, there) = ((0.07, 0.5), Point { x: 200.0, y: 300.0 });
+            rest(rim, 50);
+            touch(None);
+            wait(70);
+            rest(rim, 20);
+            sys::button(there, true);
+            sys::button(there, false);
+            rest(rim, 30);
+            touch(None);
+            wait(900);
+            say("A click between the taps keeps the selection", board() == "On the edges too", format!("{:?}", board().lines().next()));
             fill("before");
             say("And no key stays held", sys::believed() == 0, format!("{:#x}", sys::believed()));
         }
