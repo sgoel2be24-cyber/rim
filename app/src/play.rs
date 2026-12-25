@@ -224,13 +224,19 @@ pub fn go() {
         let board = || Command::new("/usr/bin/pbpaste").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
         let fill = |s: &str| { let _ = Command::new("/bin/sh").args(["-c", &format!("printf '{s}' | /usr/bin/pbcopy")]).status(); };
         if text {
+            let held = |what: &str| { wait(400); println!("     Held {what}: {:#x}", sys::believed()); };
+            held("before any shortcut");
+            sys::select_all();
+            held("after ⌘A");
             sys::careless_select_all();
-            wait(300);
-            println!("     Held after a careless ⌘A: {:#x}", sys::believed());
+            held("after a careless one");
+            sys::just_key_up();
+            held("once its key comes up bare");
+            sys::command_up();
+            held("once ⌘ itself comes up");
             fill("before");
             sys::select_all();
             wait(500);
-            println!("     And after a careful one: {:#x}", sys::believed());
             double_tap(copy);
             say("Bottom left double tap copies", board().starts_with("# Rim"), format!("{:?}", board().lines().next()));
             fill("Rim was here");
@@ -248,6 +254,7 @@ pub fn go() {
         if text {
             double_tap(copy);
             say("Copying works with the panel open", board() == "Rim was here", format!("{:?}", board().lines().next()));
+            say("And still no key is held", sys::believed() == 0, format!("{:#x}", sys::believed()));
         }
         sys::click(on_icon, false);
         say("The icon closes it", shown() == Some(false), String::new());
