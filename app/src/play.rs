@@ -224,9 +224,13 @@ pub fn go() {
         let board = || Command::new("/usr/bin/pbpaste").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
         let fill = |s: &str| { let _ = Command::new("/bin/sh").args(["-c", &format!("printf '{s}' | /usr/bin/pbcopy")]).status(); };
         if text {
+            sys::careless_select_all();
+            wait(300);
+            println!("     Held after a careless ⌘A: {:#x}", sys::believed());
             fill("before");
             sys::select_all();
             wait(500);
+            println!("     And after a careful one: {:#x}", sys::believed());
             double_tap(copy);
             say("Bottom left double tap copies", board().starts_with("# Rim"), format!("{:?}", board().lines().next()));
             fill("Rim was here");
@@ -237,6 +241,7 @@ pub fn go() {
             double_tap(copy);
             say("Bottom right double tap pastes", board() == "Rim was here", format!("{:?}", board().lines().next()));
             fill("before");
+            say("And no key stays held", sys::believed() == 0, format!("{:#x}", sys::believed()));
         }
         sys::click(on_icon, false);
         say("The icon opens it", shown() == Some(true), String::new());

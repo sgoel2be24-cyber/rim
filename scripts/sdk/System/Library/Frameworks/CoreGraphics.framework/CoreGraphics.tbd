@@ -5,5 +5,5 @@ install-name: '/System/Library/Frameworks/CoreGraphics.framework/Versions/A/Core
 current-version: 1
 exports:
   - targets: [ x86_64-macos, arm64-macos ]
-    symbols: [ _CGEventCreate, _CGEventGetLocation, _CGEventCreateKeyboardEvent, _CGEventCreateScrollWheelEvent2, _CGEventSetFlags, _CGEventPost, _CGEventSourceFlagsState, _CGEventSourceButtonState, _CGEventSourceSecondsSinceLastEventType, _CGEventTapCreate, _CGEventTapEnable, _CGAssociateMouseAndMouseCursorPosition, _CGWarpMouseCursorPosition, _CGMainDisplayID, _CGGetOnlineDisplayList, _CGDisplayIsBuiltin, _CGGetDisplaysWithPoint, _CGSetDisplayTransferByFormula, _CGDisplayRestoreColorSyncSettings ]
+    symbols: [ _CGEventCreate, _CGEventGetLocation, _CGEventCreateKeyboardEvent, _CGEventCreateScrollWheelEvent2, _CGEventSetFlags, _CGEventPost, _CGEventSourceFlagsState, _CGEventSourceButtonState, _CGEventSourceKeyState, _CGEventSourceSecondsSinceLastEventType, _CGEventTapCreate, _CGEventTapEnable, _CGAssociateMouseAndMouseCursorPosition, _CGWarpMouseCursorPosition, _CGMainDisplayID, _CGGetOnlineDisplayList, _CGDisplayIsBuiltin, _CGGetDisplaysWithPoint, _CGSetDisplayTransferByFormula, _CGDisplayRestoreColorSyncSettings ]
 ...

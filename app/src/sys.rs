@@ -37,6 +37,7 @@ extern "C" {
     fn CGEventPost(tap: u32, e: Ref);
     fn CGEventSourceFlagsState(state: i32) -> u64;
     fn CGEventSourceButtonState(state: i32, button: u32) -> bool;
+    fn CGEventSourceKeyState(state: i32, code: u16) -> bool;
     fn CGEventSourceSecondsSinceLastEventType(state: i32, kind: u32) -> f64;
     fn CGEventTapCreate(tap: u32, place: u32, options: u32, mask: u64, cb: TapFn, info: Ref) -> Ref;
     fn CGEventTapEnable(port: Ref, on: bool);
@@ -638,7 +639,16 @@ fn press(code: u16, flags: u64, down: bool) {
         CFRelease(e);
     }
 }
-fn key(code: u16, flags: u64) { press(code, flags, true); press(code, flags, false); }
+/// macOS takes the modifiers of the last key event for the ones held now, until told otherwise. So the key comes up
+/// with those that really are held, or the next click would count as a ⌘-click.
+fn key(code: u16, flags: u64) { press(code, flags, true); press(code, held(), false); }
+fn held() -> u64 {
+    let down = |codes: &[u16]| codes.iter().any(|c| unsafe { CGEventSourceKeyState(0, *c) });
+    [(SHIFT, &[56, 60][..]), (CTRL, &[59, 62]), (ALT, &[58, 61]), (CMD, &[55, 54]), (FN, &[63])].into_iter().filter(|(_, codes)| down(codes)).fold(0, |all, (f, _)| all | f)
+        | if SWITCHING.load(Relaxed) { CMD } else { 0 }
+}
+/// The modifiers macOS believes are held.
+pub fn believed() -> u64 { unsafe { CGEventSourceFlagsState(0) } & (SHIFT | CTRL | ALT | CMD | FN) }
 
 /// The key that types `ch` on the keyboard layout in use, so undo is undo on AZERTY and Dvorak too.
 /// Main thread only, which is a rule of the input source functions.
@@ -691,7 +701,7 @@ pub fn edit(paste: bool, to: Option<i32>) {
         unsafe {
             let e = CGEventCreateKeyboardEvent(std::ptr::null_mut(), code, down);
             if e.is_null() { return; }
-            CGEventSetFlags(e, CMD);
+            CGEventSetFlags(e, if down { CMD } else { held() });
             post(pid, e);
             CFRelease(e);
         }
@@ -699,6 +709,8 @@ pub fn edit(paste: bool, to: Option<i32>) {
 }
 /// For the self-test: ⌘A, and a key that is not Rim's. F13 does nothing.
 pub fn select_all() { key(0, CMD) }
+/// ⌘A the way Rim used to press it, to see what that leaves behind.
+pub fn careless_select_all() { press(0, CMD, true); press(0, CMD, false) }
 pub fn stray_key() { key(105, 0); PRESSED.store(0, Relaxed); }
 /// The emoji picker: ⌃⌘Space.
 pub fn emoji() { key(49, CTRL | CMD) }
