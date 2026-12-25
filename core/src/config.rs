@@ -13,6 +13,10 @@ impl Edge {
 #[serde(rename_all = "lowercase")]
 pub enum Corner { Tl, Tr, Bl, Br }
 
+/// Somewhere a double tap can have a job.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Spot { Corner(Corner), Edge(Edge) }
+
 /// What an edge does when a finger slides along it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -114,6 +118,8 @@ pub struct Config {
     pub layers: Vec<Layer>,
     /// Double-tap action for each corner: tl, tr, bl, br.
     pub corners: [String; 4],
+    /// And for each edge: left, right, top, bottom.
+    pub edge_taps: [String; 4],
     /// Which corner opens the fan when held.
     pub fan_corner: Option<Corner>,
     pub fan: Vec<String>,
@@ -142,10 +148,11 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            offered: 1,
+            offered: 2,
             on: true,
             layers: vec![Layer::default()],
             corners: ["none", "mute", "copy", "paste"].map(String::from),
+            edge_taps: ["none"; 4].map(String::from),
             fan_corner: Some(Corner::Tl),
             fan: ["play", "snapback", "awake", "dark", "lock"].map(String::from).to_vec(),
             scenes: vec![
@@ -171,10 +178,15 @@ impl Config {
     /// Pull hand-edited or older files back into range instead of refusing them.
     pub fn sane(mut self) -> Self {
         let clamp = |v: f32, lo: f32, hi: f32, d: f32| if v.is_finite() { v.clamp(lo, hi) } else { d };
-        // Copy and paste arrived later. They go to corners that were free, once; taking them out again lasts.
-        if self.offered < 1 {
-            for (i, id) in [(2, "copy"), (3, "paste")] { if self.corners[i] == "none" { self.corners[i] = id.into(); } }
-            self.offered = 1;
+        // Copy and paste arrived later. Each goes to its bottom corner if that is free, or else to the edge on that
+        // side. Only once, so taking them out again lasts.
+        if self.offered < 2 {
+            for (i, id) in [(0, "copy"), (1, "paste")] {
+                if self.corners.iter().chain(&self.edge_taps).any(|a| a == id) { continue; }
+                let free = if self.corners[i + 2] == "none" && self.offered < 1 { &mut self.corners[i + 2] } else { &mut self.edge_taps[i] };
+                if free == "none" { *free = id.into(); }
+            }
+            self.offered = 2;
         }
         self.speed = clamp(self.speed, 0.5, 4.0, 1.5);
         self.width = clamp(self.width, 0.04, 0.2, 0.09);
@@ -190,6 +202,11 @@ impl Config {
             }
         }
         self
+    }
+
+    /// What a double tap there does.
+    pub fn tap(&self, spot: Spot) -> &str {
+        match spot { Spot::Corner(c) => &self.corners[c as usize], Spot::Edge(e) => &self.edge_taps[e.index()] }
     }
 
     pub fn layer_for(&self, app: &str) -> usize {

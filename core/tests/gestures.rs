@@ -276,8 +276,26 @@ const R: f32 = 0.98;
 }
 #[test] fn copy_and_paste_are_offered_once() {
     let load = |s: &str| serde_json::from_str::<Config>(s).unwrap().sane();
-    let c = load(r#"{"corners":["none","mute","none","none"]}"#); assert_eq!(c.corners, ["none", "mute", "copy", "paste"]);
-    let c = load(r#"{"corners":["none","mute","lock","none"]}"#); assert_eq!(c.corners, ["none", "mute", "lock", "paste"], "a corner in use is left alone");
-    let mut c = c; c.corners[3] = "none".into();
-    assert_eq!(load(&serde_json::to_string(&c).unwrap()).corners[3], "none", "and no means no");
+    let taps = |c: &Config| [c.corners.join(" "), c.edge_taps.join(" ")];
+    assert_eq!(taps(&Config::default().sane()), ["none mute copy paste", "none none none none"]);
+    assert_eq!(taps(&load(r#"{"corners":["none","mute","none","none"]}"#)), ["none mute copy paste", "none none none none"]);
+    // Corners in use are left alone, and the edge on that side takes it.
+    let c = load(r#"{"corners":["none","mute","lock","app:Mail"]}"#);
+    assert_eq!(taps(&c), ["none mute lock app:Mail", "copy paste none none"]);
+    assert_eq!(taps(&load(r#"{"corners":["none","mute","lock","none"]}"#)), ["none mute lock paste", "copy none none none"]);
+    // The version before offered only the corners, so someone with both in use got neither.
+    assert_eq!(taps(&load(r#"{"offered":1,"corners":["none","mute","lock","dark"]}"#)), ["none mute lock dark", "copy paste none none"]);
+    assert_eq!(taps(&load(r#"{"offered":1,"corners":["copy","mute","lock","dark"]}"#)), ["copy mute lock dark", "none paste none none"]);
+    let mut c = c; c.edge_taps = ["none"; 4].map(String::from);
+    assert_eq!(load(&serde_json::to_string(&c).unwrap()).edge_taps[0], "none", "and no means no");
+}
+#[test] fn edges_can_be_double_tapped() {
+    let mut r = Rig::with(|c| c.edge_taps = ["copy", "paste", "lock", "dark"].map(String::from));
+    for (x, y, id) in [(0.02, 0.5, "copy"), (0.98, 0.5, "paste"), (0.5, 0.97, "lock"), (0.5, 0.03, "dark")] {
+        r.tap(x, y); assert!(r.c.owns_click(r.t)); r.tap(x, y); assert_eq!(r.p.actions.last().unwrap(), id); r.wait(1.0);
+    }
+    r.tap(0.02, 0.3); r.tap(0.02, 0.7); r.wait(1.0); r.tap(0.02, 0.5); r.tap(0.98, 0.5); r.wait(1.0); assert_eq!(r.p.actions.len(), 4, "two places are not a double tap");
+    let v = r.p.vol; r.slide((R, 0.3), (R, 0.6)); assert!(r.p.vol > v); assert_eq!(r.p.actions.len(), 4, "a slide is still a slide");
+    let mut r = Rig::new(); r.tap(0.02, 0.5); assert!(!r.c.owns_click(r.t), "without a job, the click goes through"); r.tap(0.02, 0.5); assert!(r.p.actions.is_empty());
+    let mut r = Rig::with(|c| c.edge_taps[1] = "paste".into()); r.tap(0.5, 0.5); r.tap(0.5, 0.5); assert!(r.p.actions.is_empty(), "nor in the middle");
 }

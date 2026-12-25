@@ -1,6 +1,6 @@
 //! Turns raw contacts into gestures. Coordinates are 0..1 with the origin at the bottom left,
 //! as the trackpad reports them. Time is in seconds.
-use crate::config::{Config, Control, Corner, Edge};
+use crate::config::{Config, Control, Corner, Edge, Spot};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Contact { pub id: i32, pub x: f32, pub y: f32 }
@@ -25,7 +25,7 @@ pub enum Event {
     Step { edge: Edge, control: Control, dir: i32 },
     /// Velocity in sweeps per second at the moment of lifting.
     SlideEnd { edge: Edge, control: Control, velocity: f32 },
-    CornerTap(Corner),
+    DoubleTap(Spot),
     FanOpen(Corner),
     /// The slice the finger points at, or None while it is still in the corner.
     FanAim(Option<usize>),
@@ -54,11 +54,12 @@ enum State {
 
 pub struct Engine {
     state: State,
-    last_tap: Option<(Corner, f64)>,
+    /// Where and when the last quick tap was.
+    last_tap: Option<(Spot, f64, f32, f32)>,
     /// Frames of this touch with the trackpad pressed down. One alone may be the click macOS makes of an earlier tap.
     pressed: u8,
-    /// The last quick tap in a corner, so the app can drop the click macOS makes of it.
-    pub tapped: Option<(Corner, f64)>,
+    /// The last quick tap in a corner or on an edge, so the app can drop the click macOS makes of it.
+    pub tapped: Option<(Spot, f64)>,
     /// Trackpad width divided by height.
     pub aspect: f32,
     /// Frames come from a Magic Mouse: only its two sides count.
@@ -111,15 +112,19 @@ impl Engine {
         let mut out = vec![];
         if contacts.is_empty() {
             match self.state {
-                State::Pending { corner: Some(_), .. } if mods.typing || self.pressed > 1 => self.last_tap = None,
-                State::Pending { tr, corner: Some(c) } if t - tr.t0 <= TAP => {
-                    self.tapped = Some((c, t));
-                    match self.last_tap {
-                        Some((lc, lt)) if lc == c && t - lt <= DOUBLE => {
-                            self.last_tap = None;
-                            out.push(Event::CornerTap(c));
+                State::Pending { .. } if mods.typing || self.pressed > 1 || self.mouse => self.last_tap = None,
+                State::Pending { tr, corner } if t - tr.t0 <= TAP => {
+                    let edge = || self.edge_for(&tr, true, cfg).or_else(|| self.edge_for(&tr, false, cfg));
+                    if let Some(spot) = corner.map(Spot::Corner).or_else(|| edge().map(Spot::Edge)) {
+                        self.tapped = Some((spot, t));
+                        match self.last_tap {
+                            // Both in one place: an edge is long, and two hands can touch it.
+                            Some((s, lt, x, y)) if s == spot && t - lt <= DOUBLE && ((tr.x0 - x) * self.aspect).hypot(tr.y0 - y) < 0.25 => {
+                                self.last_tap = None;
+                                out.push(Event::DoubleTap(spot));
+                            }
+                            _ => self.last_tap = Some((spot, t, tr.x0, tr.y0)),
                         }
-                        _ => self.last_tap = Some((c, t)),
                     }
                 }
                 State::Slide { edge, control, vel, tr, .. } => {

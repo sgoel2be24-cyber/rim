@@ -12,6 +12,7 @@ use std::time::Duration;
 pub fn config() -> Config {
     let mut c = Config::default();
     c.layers[0].edges = [Control::Dim, Control::Volume, Control::Output, Control::Window];
+    c.edge_taps = ["copy", "paste", "none", "none"].map(String::from);
     c
 }
 
@@ -246,6 +247,13 @@ pub fn go() {
             wait(500);
             double_tap(copy);
             say("Bottom right double tap pastes", board() == "Rim was here", format!("{:?}", board().lines().next()));
+            fill("On the edges too");
+            double_tap((0.98, 0.5));
+            fill("before");
+            sys::select_all();
+            wait(500);
+            double_tap((0.02, 0.5));
+            say("Right and left edge paste and copy", board() == "On the edges too", format!("{:?}", board().lines().next()));
             fill("before");
             say("And no key stays held", sys::believed() == 0, format!("{:#x}", sys::believed()));
         }
@@ -253,7 +261,7 @@ pub fn go() {
         say("The icon opens it", shown() == Some(true), String::new());
         if text {
             double_tap(copy);
-            say("Copying works with the panel open", board() == "Rim was here", format!("{:?}", board().lines().next()));
+            say("Copying works with the panel open", board() == "On the edges too", format!("{:?}", board().lines().next()));
             say("And still no key is held", sys::believed() == 0, format!("{:#x}", sys::believed()));
         }
         sys::click(on_icon, false);

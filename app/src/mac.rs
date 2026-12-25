@@ -666,6 +666,7 @@ impl App {
         lines.push(format!("ok   Full frame rate: {}", if FULL_RATE.get() { "on" } else { "held at 60" }));
         lines.push(format!("ok   Last slide: {}", if self.drawn.is_empty() { "none yet" } else { &self.drawn }));
         lines.push(format!("{} Panel and HUD pages", if self.pages == [true; 2] { "ok  " } else { "FAIL" }));
+        lines.push(format!("     Double taps: corners {:?}, edges {:?}", self.c.cfg.corners, self.c.cfg.edge_taps));
         let icon = icon_window(&self.mac.item);
         let seen = icon.as_ref().is_some_and(|w| w.screen().is_some() && w.occlusionState().contains(NSWindowOcclusionState::Visible));
         lines.push(format!("{} Menu bar icon: {:?}", if seen { "ok  " } else { "FAIL" }, icon.map(|w| w.frame())));
@@ -686,7 +687,7 @@ impl App {
         let v = json!({
             "config": self.c.cfg, "levels": levels, "layer": self.c.layer(), "timer": self.c.timer_left(sys::now()),
             "awake": self.mac.awake.is_some(), "trusted": sys::trusted(), "login": login == Some(1),
-            "app": {"bundle": self.front.0, "name": self.front.1}, "trackpad": sys::has_trackpad(), "build": env!("CARGO_PKG_VERSION"),
+            "app": {"bundle": self.front.0, "name": self.front.1}, "trackpad": sys::has_trackpad(), "build": env!("CARGO_PKG_VERSION"), "room": self.room(),
         });
         self.panel.js("state", &v);
     }
@@ -749,8 +750,13 @@ impl App {
     }
 
     /// Grow downward from the menu bar.
+    /// How tall the panel can be on the screen it opens on.
+    fn room(&self) -> f64 {
+        let screen = icon_window(&self.mac.item).and_then(|w| w.screen()).or_else(|| NSScreen::mainScreen(mtm()));
+        screen.map_or(900.0, |s| s.visibleFrame().size.height - 14.0).clamp(400.0, 900.0)
+    }
     fn size_panel(&mut self, h: f64) {
-        let h = h.clamp(120.0, 900.0);
+        let h = h.clamp(120.0, self.room());
         self.panel.grow(h);
         self.speed_up();
     }

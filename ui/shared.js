@@ -49,8 +49,8 @@ const icon = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${P[n] || P.none}
 const CONTROLS = { none: 'Nothing', volume: 'Volume', output: 'Output', mic: 'Mic level', brightness: 'Brightness', dim: 'Extra dim', warmth: 'Warmth', keylight: 'Key light',
   timer: 'Focus timer', track: 'Tracks', seek: 'Seek', scroll: 'Scroll', window: 'Snap', windows: 'Windows', apps: 'Apps', spaces: 'Spaces',
   tabs: 'Tabs', history: 'Back', undo: 'Undo', zoom: 'Zoom' };
-const ACTIONS = { none: 'Nothing', mute: 'Mute', mic: 'Mute mic', output: 'Next output', play: 'Play, pause', previous: 'Previous', next: 'Next', snapback: 'Snap back',
-  scene: 'Next scene', timer: 'Timer', awake: 'Stay awake', dark: 'Dark mode', screenoff: 'Screen off', lock: 'Lock', screenshot: 'Screenshot', emoji: 'Emoji', copy: 'Copy', paste: 'Paste', mission: 'Mission Control', desktop: 'Desktop',
+const ACTIONS = { none: 'Nothing', copy: 'Copy', paste: 'Paste', mute: 'Mute', mic: 'Mute mic', output: 'Next output', play: 'Play, pause', previous: 'Previous', next: 'Next', snapback: 'Snap back',
+  scene: 'Next scene', timer: 'Timer', awake: 'Stay awake', dark: 'Dark mode', screenoff: 'Screen off', lock: 'Lock', screenshot: 'Screenshot', emoji: 'Emoji', mission: 'Mission Control', desktop: 'Desktop',
   app: 'Open app…', shortcut: 'Shortcut…' };
 const LEVELS = ['volume', 'brightness', 'keylight', 'mic', 'warmth', 'dim'];
 const actionName = id => { const [k, v] = split(id); return v || ACTIONS[k] || id; };

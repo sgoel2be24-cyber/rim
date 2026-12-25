@@ -97,9 +97,9 @@ impl Controller {
         self.glide = 0.0;
     }
 
-    /// True right after a tap in a corner that has a job: that tap was for Rim, not for whatever is under the pointer.
+    /// True right after a tap somewhere that has a job: that tap was for Rim, not for whatever is under the pointer.
     pub fn owns_click(&self, t: f64) -> bool {
-        self.cfg.on && self.engine.tapped.is_some_and(|(c, at)| t - at < 0.45 && self.cfg.corners[c as usize] != "none")
+        self.cfg.on && self.engine.tapped.is_some_and(|(spot, at)| t - at < 0.45 && self.cfg.tap(spot) != "none")
     }
 
     fn handle(&mut self, e: Event, t: f64, p: &mut dyn Platform) {
@@ -186,8 +186,8 @@ impl Controller {
                     _ => {}
                 }
             }
-            Event::CornerTap(c) => {
-                let id = self.cfg.corners[c as usize].clone();
+            Event::DoubleTap(spot) => {
+                let id = self.cfg.tap(spot).to_string();
                 self.run(&id, t, p);
             }
             Event::FanOpen(c) => {

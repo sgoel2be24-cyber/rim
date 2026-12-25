@@ -8,7 +8,7 @@ The edges of your trackpad, as glass sliders. A Mac menu bar app, inspired by [B
 - **Snap.** Slide to walk the front window from the left third, through full, to the right third. Snap back returns it.
 - **App layers.** Give an app its own edges. They switch as you switch apps.
 - **Fan.** Hold the top left corner and a glass fan opens. Slide to an action, lift to run it.
-- **Corners.** Double-tap a corner for one action, including opening an app or running a Shortcut. To start with, bottom left copies, bottom right pastes and top right mutes. A palm while typing and a pressed-down click do not count as taps.
+- **Double taps.** Double-tap a corner or an edge for one action, including opening an app or running a Shortcut. To start with, bottom left copies, bottom right pastes and top right mutes. If you already use a bottom corner, the edge on that side copies or pastes instead. A palm while typing and a pressed-down click do not count as taps.
 - **Snap back.** Undo the last slide. For levels, again to redo it.
 - **Scenes.** Save volume, brightness, key light and warmth together. They fade in. Right-click one to remove it.
 - **Focus timer.** Drag the top edge to set minutes. The menu bar counts down.
@@ -81,4 +81,4 @@ Settings live in `~/Library/Application Support/Rim/config.json`.
 
 - It uses private Apple frameworks for trackpad frames, haptics, brightness, warmth and key light. That rules out the App Store, and an update to macOS could break them.
 - Brightness on other makers' monitors needs Apple silicon, exactly one such monitor, and a monitor that answers DDC.
-- With tap to click on, single taps in a corner that has an action do not click.
+- With tap to click on, single taps in a corner or on an edge that has a double-tap action do not click. Pressing down still does.
