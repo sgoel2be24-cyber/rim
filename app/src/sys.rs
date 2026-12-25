@@ -648,7 +648,7 @@ fn held() -> u64 {
         | if SWITCHING.load(Relaxed) { CMD } else { 0 }
 }
 /// The modifiers macOS believes are held.
-pub fn believed() -> u64 { unsafe { CGEventSourceFlagsState(0) } & (SHIFT | CTRL | ALT | CMD | FN) }
+pub fn believed() -> u64 { (unsafe { CGEventSourceFlagsState(0) }) & (SHIFT | CTRL | ALT | CMD | FN) }
 
 /// The key that types `ch` on the keyboard layout in use, so undo is undo on AZERTY and Dvorak too.
 /// Main thread only, which is a rule of the input source functions.
